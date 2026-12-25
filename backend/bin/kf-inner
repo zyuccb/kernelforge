@@ -331,10 +331,19 @@ cp -f "$OUT/.config" "$WORK/final.config"
 
 # -------------------------------------------------------------------- build
 stage build
-say "[kf] 开始编译内核（-j$JOBS，Chopin 官方默认构建目标）；这通常需要 20–60 分钟，请保持充电/不要杀进程"
+# Build Image.gz only, deliberately NOT the dtbs or modules.  The Chopin DTS
+# uses Android overlay/plugin syntax that only the vendor's prebuilt x86-64
+# scripts/dtc/dtc_overlay understands; that binary cannot run in this arm64
+# chroot.  The boot image is repacked from the stock boot_a template, which
+# keeps the stock dtb/ramdisk and replaces only the kernel, so rebuilding the
+# dtb is not needed for the deliverable.  The boot image contains only the
+# kernel, and none of the .ko modules are delivered, so building modules
+# would only add time and failure surface.  Image.gz-dtb is therefore absent
+# (it is optional in the result/export code).
+say "[kf] 开始编译内核 Image.gz（-j$JOBS，不重建 dtb、不构建 modules）；这通常需要 20–40 分钟，请保持充电/不要杀进程"
 BUILD_START="$(date +%s)"
-if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y; then
-    die "内核编译失败（详见上方编译日志）"
+if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y Image.gz; then
+    die "内核编译失败（Image.gz，详见上方编译日志）"
 fi
 BUILD_END="$(date +%s)"
 say "[kf] 编译命令结束，用时 $((BUILD_END - BUILD_START)) 秒"
@@ -343,7 +352,7 @@ IMG_GZ="$OUT/arch/arm64/boot/Image.gz"
 IMG_DTB="$OUT/arch/arm64/boot/Image.gz-dtb"
 IMG="$OUT/arch/arm64/boot/Image"
 if [ ! -f "$IMG_GZ" ]; then
-    say "[kf] 默认目标未留下 Image.gz，补生成 Image.gz ..."
+    say "[kf] 未找到 Image.gz，补生成 Image.gz ..."
     if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y Image.gz; then
         die "生成 Image.gz 失败"
     fi

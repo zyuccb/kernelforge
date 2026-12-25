@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * Root command runner. Each command gets an id; output (stdout and stderr kept
  * apart) is buffered in a bounded ring so the WebView can poll for progress at
  * any time, even after being backgrounded or recreated. There is deliberately
- * no timeout on build/flash commands — a kernel build can run for hours.
+ * no timeout on build/env-install commands — a kernel build can run for hours.
  */
 public final class KFShell {
 
@@ -33,7 +33,7 @@ public final class KFShell {
     private static final int POLL_MAX_CHUNKS = 300;
     private static final Pattern ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
     private static final Pattern KF_TAG_PATTERN =
-            Pattern.compile("bin/kf'?\\s+(build|flash|env-install|status)\\b");
+            Pattern.compile("bin/kf'?\\s+(build|env-install|status)\\b");
 
     private static final KFShell INSTANCE = new KFShell();
 
@@ -372,7 +372,7 @@ public final class KFShell {
         return o.toString();
     }
 
-    /** Running build/env/flash sessions, for re-attaching after the WebView is recreated. */
+    /** Running build/env-install sessions, for re-attaching after the WebView is recreated. */
     public String activeSessionsJson() {
         JSONArray arr = new JSONArray();
         synchronized (sessions) {
@@ -381,7 +381,7 @@ public final class KFShell {
                     if (s.done) {
                         continue;
                     }
-                    if (!("build".equals(s.tag) || "flash".equals(s.tag) || "env-install".equals(s.tag))) {
+                    if (!("build".equals(s.tag) || "env-install".equals(s.tag))) {
                         continue;
                     }
                     try {

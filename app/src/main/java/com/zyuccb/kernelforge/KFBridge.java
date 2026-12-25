@@ -32,9 +32,9 @@ import java.util.List;
  * Safety notes:
  *  - Preview mode (debug builds only, launched with the kf_preview extra)
  *    refuses every operation that touches root, network, or notifications.
- *  - This class never runs the flash command on its own. Flashing is only
- *    possible through KF.exec from the UI, which enforces a two-step, typed
- *    confirmation before it will issue "kf flash --yes".
+ *  - This class never writes partitions and never runs any flash command.
+ *    The UI only builds boot.img / Image.gz and reports paths and SHA-256;
+ *    the user backs up and flashes with TWRP / fastboot on their own.
  */
 public final class KFBridge {
 

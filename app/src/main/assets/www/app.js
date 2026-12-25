@@ -347,7 +347,7 @@
         work_dir: base.workDir || '/data/local/tmp/kernelforge',
         device: {
           model: base.model || 'M2104K10AC', device: base.device || 'chopin',
-          android: base.android || '13', slot: 'a', boot_a: '/dev/block/sdc32'
+          android: base.android || '13', slot: 'a', boot_a: ''
         },
         source: { commit: PV.commit, branch: 'T' },
         env: {
@@ -2114,7 +2114,7 @@
     if (!r.image_sha256) hints.push(r.image ? '后端未提供 Image.gz 的 SHA-256，请仅使用 boot.img 的校验值核对下载与拷贝过程。' : '后端未返回 Image.gz 路径；本页仅展示 boot.img。');
     if (!hints.length) hints.push('请先备份当前 boot 镜像；刷入并重启后安装对应管理器并验证 root。');
     if ($('res-hint')) $('res-hint').textContent = hints.join(' ');
-    if ($('res-logs')) $('res-logs').disabled = false;
+    if ($('res-logs')) $('res-logs').disabled = !(origin === 'build' && S.build);
     if ($('res-copy')) $('res-copy').disabled = false;
   }
 
@@ -2123,7 +2123,6 @@
     if (!r) return '';
     var lines = [];
     lines.push('KernelForge 构建结果');
-    lines.push('说明：本应用只生成文件，未执行 dd，也未写入任何分区。请自行备份并用 TWRP 或 fastboot 刷入。');
     lines.push('');
     lines.push('boot.img');
     lines.push('路径: ' + r.boot);
@@ -2136,7 +2135,6 @@
       lines.push('');
     }
     lines.push('输出目录: ' + (r.out_dir || '（后端未返回）'));
-    if (S.preview) lines.push('（预览模式：以上为界面演示数据）');
     return lines.join('\n');
   }
 
