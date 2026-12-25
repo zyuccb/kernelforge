@@ -385,6 +385,16 @@ a { color: var(--amber); }
   transform: rotate(45deg);
 }
 .check[data-state="fail"] .check-mark::after { transform: rotate(-45deg); }
+.check[data-state="warn"] .check-mark { border-color: rgba(240, 160, 58, .55); background: rgba(240, 160, 58, .08); }
+.check[data-state="warn"] .check-mark::after {
+  content: "!";
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--amber);
+}
+.check[data-state="warn"] .check-state { color: var(--amber); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .check-title { font-size: 13px; font-weight: 650; color: var(--ink); line-height: 1.5; }
 .check-code { font-size: 8px; font-weight: 700; letter-spacing: .14em; color: var(--amber); margin-right: 7px; }
@@ -545,6 +555,7 @@ a { color: var(--amber); }
 .term .ln { padding: 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term .ln.e { color: #e3927d; }
 .term .ln.e::before { content: "! "; color: #c96d55; }
+.term .ln.note { color: #8d8577; font-style: italic; }
 .term .term-empty { padding: 2px 12px; color: #696358; font-size: 10.5px; }
 .term-note { margin: 7px 0 0; font-size: 10px; line-height: 1.55; color: var(--dim); }
 .term-note .mono { font-size: 9.5px; color: var(--muted); word-break: break-all; }
