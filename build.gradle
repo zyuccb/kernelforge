@@ -1,0 +1,6 @@
+// KernelForge 内核工坊 — root build file.
+// Only the Android application plugin is used; the APK intentionally has no
+// third-party runtime dependencies, so CI builds never depend on private repos.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

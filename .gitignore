@@ -1,0 +1,29 @@
+# Build outputs
+/build/
+/app/build/
+/.gradle/
+/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+/dist/
+
+# Signing material — never commit keys
+*.jks
+*.keystore
+release.keystore
+keystore.properties
+
+# Backend scripts are injected into the APK by CI from repo-root backend/.
+/app/src/main/assets/backend/
+
+# Local tooling / sync checkout
+/.sync/
+
+# IDE / OS noise
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

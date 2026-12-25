@@ -1,0 +1,266 @@
+name: Android Build
+
+# Builds the KernelForge APK on GitHub-hosted runners. The runner is the only
+# place JDK / Android SDK / Gradle exist: the developer phone has none of them.
+#
+# Layout assumptions (see SPEC.md):
+#   - repository root == Gradle root
+#   - Android module lives in app/
+#   - backend scripts live in backend/ at the repo root and are injected into
+#     app/src/main/assets/backend/ before the build (never committed to git)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional tag to publish a GitHub Release (e.g. v1.0.0). Leave empty to only build.'
+        required: false
+        default: ''
+      publish_release:
+        description: 'Publish a GitHub Release using the release tag (or this run tag)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build debug + release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare backend assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/backend
+          if [ -d backend ] && [ -n "$(ls -A backend 2>/dev/null)" ]; then
+            cp -R backend/. app/src/main/assets/backend/
+            echo "Backend assets injected."
+          else
+            echo "::warning::No backend/ directory in the repository yet; the APK will contain no backend scripts and report 后端缺失 at runtime."
+          fi
+          COUNT=$(find app/src/main/assets/backend -type f | wc -l | tr -d ' ')
+          echo "backend_files=${COUNT}" >> "$GITHUB_ENV"
+          echo "Backend asset files: ${COUNT}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          ls "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/platforms" | sort
+
+      - name: Install Gradle 8.7
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/gradle-8.7-bin.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+          unzip -q /tmp/gradle-8.7-bin.zip -d "$HOME/.gradle-dist"
+          echo "$HOME/.gradle-dist/gradle-8.7/bin" >> "$GITHUB_PATH"
+          "$HOME/.gradle-dist/gradle-8.7/bin/gradle" --version
+
+      - name: Cache Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/notifier
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Configure release signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore"
+              echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD:-}"
+              echo "KEY_ALIAS=${KEY_ALIAS:-}"
+              echo "KEY_PASSWORD=${KEY_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
+              echo "HAS_RELEASE_KEY=1"
+            } >> "$GITHUB_ENV"
+            echo "Release keystore configured from secrets."
+          else
+            echo "HAS_RELEASE_KEY=0" >> "$GITHUB_ENV"
+            echo "::warning::KEYSTORE_BASE64 secret is not configured; the release APK will be signed with the debug keystore (fallback)."
+          fi
+
+      - name: Build debug and release APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
+
+      - name: Verify APKs and stage artifacts
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BT="$SDK/build-tools/34.0.0"
+          AAPT2="$BT/aapt2"
+          APKSIGNER="$BT/apksigner"
+          test -x "$AAPT2" || { echo "aapt2 not found at $AAPT2"; exit 1; }
+          test -x "$APKSIGNER" || { echo "apksigner not found at $APKSIGNER"; exit 1; }
+
+          DEBUG_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
+          test -n "$DEBUG_APK" || { echo "debug APK not found"; exit 1; }
+          test -n "$RELEASE_APK" || { echo "release APK not found"; exit 1; }
+          echo "debug=$DEBUG_APK"; echo "release=$RELEASE_APK"
+
+          # Both APKs must be signed and verify cleanly (v2 scheme on API 26+).
+          "$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK" | tee /tmp/debug-sign.txt
+          "$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK" | tee /tmp/release-sign.txt
+          grep -q "Verifies" /tmp/debug-sign.txt
+          grep -q "Verifies" /tmp/release-sign.txt
+
+          # Basic manifest checks. The debug build intentionally keeps the
+          # ".debug" application id suffix so both APKs can coexist.
+          "$AAPT2" dump badging "$RELEASE_APK" > /tmp/release-badging.txt
+          "$AAPT2" dump badging "$DEBUG_APK" > /tmp/debug-badging.txt
+          grep -E "^package: " /tmp/release-badging.txt
+          grep -E "^package: " /tmp/debug-badging.txt
+          grep -q "package: name='com.zyuccb.kernelforge' versionCode='1' versionName='1.0.0'" /tmp/release-badging.txt
+          grep -q "package: name='com.zyuccb.kernelforge.debug' versionCode='1' versionName='1.0.0-debug'" /tmp/debug-badging.txt
+          grep -q "sdkVersion:'26'" /tmp/release-badging.txt
+          grep -q "targetSdkVersion:'34'" /tmp/release-badging.txt
+          grep -q "application-label:'内核工坊'" /tmp/release-badging.txt
+
+          # The WebView UI must be packaged, and so must the local bridge scripts
+          # that the CI injected from backend/ (if any were present).
+          unzip -l "$RELEASE_APK" > /tmp/release-unzip.txt
+          for f in assets/www/index.html assets/www/styles.css assets/www/app.js assets/www/config.js; do
+            grep -q " ${f}$" /tmp/release-unzip.txt || { echo "missing asset: $f"; exit 1; }
+          done
+          RELEASE_BACKEND=$(grep -c 'assets/backend/' /tmp/release-unzip.txt || true)
+          echo "release_backend_entries=${RELEASE_BACKEND}"
+          echo "release_backend_entries=${RELEASE_BACKEND}" >> "$GITHUB_ENV"
+
+          mkdir -p dist/debug dist/release
+          cp "$DEBUG_APK" dist/debug/KernelForge-1.0.0-debug.apk
+          cp "$RELEASE_APK" dist/release/KernelForge-1.0.0.apk
+          ( cd dist/debug && sha256sum KernelForge-1.0.0-debug.apk > SHA256SUMS.txt )
+          ( cd dist/release && sha256sum KernelForge-1.0.0.apk > SHA256SUMS.txt )
+
+          if [ "${HAS_RELEASE_KEY:-0}" = "1" ]; then
+            SIGN_NOTE="Signed with the release keystore from repository secrets (KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD)."
+          else
+            SIGN_NOTE="WARNING: No release keystore secrets were available. This APK is signed with the Android debug keystore (fallback). Treat it as a test build; do not publish it as a stable release."
+          fi
+          {
+            echo "KernelForge 1.0.0"
+            echo "$SIGN_NOTE"
+            echo
+            echo "--- app package ---"
+            grep -E "^package: " /tmp/release-badging.txt
+            echo
+            echo "--- certificate ---"
+            grep -E "Signer #1 certificate (DN|SHA-256 digest):" /tmp/release-sign.txt
+            echo
+            echo "--- sha256 ---"
+            cat dist/release/SHA256SUMS.txt
+          } > dist/release/SIGNING.txt
+          {
+            echo "Signing: debug keystore (debug build; applicationIdSuffix .debug)"
+            grep -E "Signer #1 certificate (DN|SHA-256 digest):" /tmp/debug-sign.txt
+            cat dist/debug/SHA256SUMS.txt
+          } > dist/debug/SIGNING.txt
+
+          echo "release_signed=${HAS_RELEASE_KEY:-0}" >> "$GITHUB_OUTPUT"
+          ls -l dist/debug dist/release
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelforge-debug-apk
+          path: dist/debug/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelforge-release-apk
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Job summary
+        shell: bash
+        run: |
+          {
+            echo "## KernelForge APK build"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Backend asset files: \`${backend_files:-0}\`"
+            echo "- Release backend entries: \`${release_backend_entries:-0}\`"
+            echo "- Release signing: \`${HAS_RELEASE_KEY:-0}\` (1 = release keystore, 0 = debug fallback)"
+            echo
+            echo "### Artifacts"
+            echo "- \`kernelforge-debug-apk\` — \`com.zyuccb.kernelforge.debug\`, preview mode available"
+            echo "- \`kernelforge-release-apk\` — \`com.zyuccb.kernelforge\`"
+            echo
+            echo "### SHA-256"
+            echo '```'
+            cat dist/debug/SHA256SUMS.txt dist/release/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Publish GitHub Release (optional)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && (inputs.release_tag != '' || inputs.publish_release))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: kernelforge-release-apk
+          path: dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          name: KernelForge ${{ inputs.release_tag || github.ref_name }}
+          files: |
+            dist/KernelForge-1.0.0.apk
+            dist/SHA256SUMS.txt
+            dist/SIGNING.txt
+          generate_release_notes: true
+          fail_on_unmatched_files: true

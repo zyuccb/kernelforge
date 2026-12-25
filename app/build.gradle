@@ -1,0 +1,70 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release signing is driven by CI secrets. When they are absent the release
+// build falls back to the standard debug keystore so the workflow still yields
+// an installable APK.
+def keystorePath = System.getenv("KEYSTORE_FILE")
+def hasReleaseKey = keystorePath != null && new File(keystorePath).exists()
+
+android {
+    namespace 'com.zyuccb.kernelforge'
+    compileSdk 34
+    buildToolsVersion "34.0.0"
+
+    defaultConfig {
+        applicationId "com.zyuccb.kernelforge"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword(System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD"))
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Separate application id so the preview/debug build can coexist
+            // with the release-signed APK on the same device.
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+// No dependencies on purpose: the WebView UI lives in assets/ and talks to the
+// Android framework through a small @JavascriptInterface bridge. This keeps the
+// CI build fast and offline-friendly apart from the Android Gradle Plugin.
+dependencies {
+}

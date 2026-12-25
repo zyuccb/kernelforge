@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Hex nut plate: a forged bolt head with a chiselled "K" cut into it. -->
+    <path
+        android:fillColor="#14110C"
+        android:pathData="M54,22 L81.7,38 L81.7,70 L54,86 L26.3,70 L26.3,38 Z" />
+
+    <!-- Bolt hole recess -->
+    <path
+        android:fillColor="#F2A33A"
+        android:pathData="M54,47.2 L60.9,51.2 L60.9,59.2 L54,63.2 L47.1,59.2 L47.1,51.2 Z" />
+
+    <!-- Chisel mark / K -->
+    <path
+        android:strokeColor="#14110C"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="square"
+        android:pathData="M49.5,40.5 L49.5,67.5" />
+    <path
+        android:strokeColor="#14110C"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="square"
+        android:pathData="M51.2,54.3 L66,40.5" />
+    <path
+        android:strokeColor="#14110C"
+        android:strokeWidth="6.4"
+        android:strokeLineCap="square"
+        android:pathData="M51.2,53.7 L68.5,67.5" />
+
+    <!-- Spark -->
+    <path
+        android:fillColor="#FFF6E8"
+        android:pathData="M75.5,29 L77.3,33.7 L82,35.5 L77.3,37.3 L75.5,42 L73.7,37.3 L69,35.5 L73.7,33.7 Z" />
+</vector>
