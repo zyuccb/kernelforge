@@ -3,7 +3,7 @@ name: Android Build
 # Builds the KernelForge APK on GitHub-hosted runners. The runner is the only
 # place JDK / Android SDK / Gradle exist: the developer phone has none of them.
 #
-# Layout assumptions (see SPEC.md):
+# Layout assumptions (see README.md):
 #   - repository root == Gradle root
 #   - Android module lives in app/
 #   - backend scripts live in backend/ at the repo root and are injected into

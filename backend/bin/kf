@@ -84,6 +84,29 @@ json_escape() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g' | tr -d '\r\n'
 }
 
+# Print the byte size of a regular file, symlink, or block device.
+# Android stat(1) reports the link text length for /dev/block/by-name/boot_a
+# and 0 for a block device node; resolve the real node and use sysfs/blockdev.
+size_bytes() {
+    _sz_path="$1"
+    _sz_real="$(readlink -f "$_sz_path" 2>/dev/null || echo "$_sz_path")"
+    if [ -b "$_sz_real" ]; then
+        _sz_name="${_sz_real##*/}"
+        _sz_secs="$(cat "/sys/class/block/$_sz_name/size" 2>/dev/null || true)"
+        case "$_sz_secs" in
+            ''|*[!0-9]*)
+                _sz_n="$(blockdev --getsize64 "$_sz_real" 2>/dev/null || echo 0)"
+                ;;
+            *)
+                _sz_n=$((_sz_secs * 512))
+                ;;
+        esac
+    else
+        _sz_n="$(stat -c %s "$_sz_real" 2>/dev/null || echo 0)"
+    fi
+    printf '%s\n' "$_sz_n"
+}
+
 require_root() {
     [ "$(id -u 2>/dev/null)" = "0" ] || err "需要 root 权限：请在 Root 管理器中允许内核工坊获取 root"
 }
@@ -421,7 +444,7 @@ build_cmd() {
         err "magiskboot 解包 boot 模板失败"
     fi
     [ -f "$PACK/kernel" ] || err "boot 模板解包后缺少 kernel"
-    _magic="$(dd if="$PACK/kernel" bs=2 count=1 2>/dev/null | base64 2>/dev/null | tr -d '\r\n')"
+    _magic="$(head -c 2 "$PACK/kernel" 2>/dev/null | base64 2>/dev/null | tr -d '\r\n')"
     if [ "$_magic" = "H4s=" ]; then
         KERNEL_FMT="gzip"
         cp -f "$ART/Image.gz" "$PACK/kernel" || err "替换 boot 内核失败"
@@ -441,9 +464,9 @@ build_cmd() {
         err "magiskboot 打包 boot.img 失败"
     fi
     [ -s "$PACK/boot.img" ] || err "打包未生成 boot.img"
-    _tsize="$(stat -c %s "$BOOT_TEMPLATE" 2>/dev/null || echo 0)"
+    _tsize="$(size_bytes "$BOOT_TEMPLATE")"
     _bsize="$(stat -c %s "$PACK/boot.img" 2>/dev/null || echo 0)"
-    if [ "$_tsize" != "$_bsize" ]; then
+    if [ "$_tsize" != "0" ] && [ "$_tsize" != "$_bsize" ]; then
         err "打包后 boot.img 大小（$_bsize）与模板（$_tsize）不一致"
     fi
 

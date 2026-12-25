@@ -693,16 +693,16 @@
     btn.dataset.mode = 'build';
     if (S.task) {
       btn.disabled = true;
-      kicker.textContent = 'BUSY / 任务进行中';
+      kicker.textContent = '任务进行中';
       if (S.task.kind === 'env') {
         label.textContent = '环境安装中…';
-        state.textContent = '正在下载并安装编译环境，可在环境页查看进度。';
+        state.textContent = '正在下载并安装编译环境，可在底部状态条查看进度';
       } else if (S.task.kind === 'manager') {
         label.textContent = '管理器安装中…';
-        state.textContent = '正在下载并安装官方管理器 APK；完成后可继续编译。';
+        state.textContent = '正在下载并安装官方管理器 APK，完成后可继续编译';
       } else {
         label.textContent = '编译中…';
-        state.textContent = '请等待当前任务完成，可在下方状态条查看进度。';
+        state.textContent = '请等待当前任务完成，可在底部状态条查看进度';
       }
       return;
     }
@@ -711,48 +711,48 @@
       var envErr = S.envFlow && S.envFlow.phase === 'error';
       btn.dataset.mode = 'env';
       btn.disabled = false;
-      kicker.textContent = envErr ? 'ENV / 环境未完成' : 'ENV / 编译环境';
+      kicker.textContent = envErr ? '环境未完成' : '编译环境';
       label.textContent = e.ready ? (envErr ? '重试环境安装' : '安装编译环境') : '重新检测环境';
       state.textContent = envErr
-        ? (S.envFlow.error || '环境安装未完成，点击重试。')
+        ? (S.envFlow.error || '环境安装未完成，点击重试')
         : (e.ready
-          ? '环境尚未安装；完成安装后才能编译。'
-          : '环境包尚未发布；当前只能准备管理器与查看状态。');
+          ? '环境尚未安装；完成安装后才能编译'
+          : '环境包尚未发布；当前只能准备管理器与查看状态');
       return;
     }
     var sig = buildSig();
     if (!validateBuildConfig(S.cfg, false).ok) {
       btn.disabled = true;
-      kicker.textContent = 'CONFIG / 配置未完成';
+      kicker.textContent = '配置未完成';
       label.textContent = '开始编译';
-      state.textContent = validateBuildConfig(S.cfg, true).message || '请补全编译配置。';
+      state.textContent = validateBuildConfig(S.cfg, true).message || '请补全编译配置';
       return;
     }
     var counting = S.auto.sig === sig && S.auto.deadline && Date.now() < S.auto.deadline && autoEligible();
     if (counting) {
       var left = Math.max(1, Math.ceil((S.auto.deadline - Date.now()) / 1000));
       btn.disabled = false;
-      kicker.textContent = 'AUTO START / 即将自动编译';
+      kicker.textContent = '即将自动编译';
       label.textContent = '立即开始';
-      state.textContent = left + ' 秒后自动开始 · 可取消';
+      state.textContent = left + ' 秒后自动开始';
       if (cancel) { cancel.hidden = false; cancel.textContent = '取消自动开始'; }
     } else if (S.autoDoneSig === sig) {
       btn.disabled = false;
-      kicker.textContent = 'REBUILD / 相同配置';
+      kicker.textContent = '相同配置';
       label.textContent = '重新编译';
-      state.textContent = '此配置已编译 · 修改选项可自动重新编译';
+      state.textContent = '此配置已编译；修改选项后会重新自动编译';
     } else if (S.autoOffSig === sig) {
       btn.disabled = false;
-      kicker.textContent = 'MANUAL / 已取消自动';
+      kicker.textContent = '已取消自动';
       label.textContent = '开始编译';
-      state.textContent = '已取消自动开始 · 点此开始，或修改选项重新倒计时';
+      state.textContent = '已取消自动开始；点此开始，或修改选项重新倒计时';
     } else {
       btn.disabled = false;
-      kicker.textContent = 'READY / 选择即自动开始';
+      kicker.textContent = '准备就绪';
       label.textContent = '开始编译';
       state.textContent = (S.touched.manager && S.touched.source)
-        ? '配置就绪，即将自动开始…'
-        : '选好管理器与内核源后，3 秒倒计时自动编译';
+        ? '配置就绪，3 秒后自动开始…'
+        : '选好管理器与内核源，3 秒后自动编译';
     }
   }
 
@@ -1197,7 +1197,7 @@
       var inner = $('rec-status-in');
       if (inner) inner.innerHTML = '';
       if (inner) {
-        inner.innerHTML = '<div class="state-head"><span class="stamp danger">FAILED</span><h3>' + esc(title) + '</h3></div><p>' + esc(msg) + '</p>';
+        inner.innerHTML = '<div class="state-head"><span class="stamp danger">失败</span><h3>' + esc(title) + '</h3></div><p>' + esc(msg) + '</p>';
       }
     }
     if (pre) pre.textContent = diag || '';
@@ -1352,8 +1352,8 @@
     var html = '';
     if (inst) {
       html = '<div class="panel panel-ok">' +
-        '<div class="state-head"><span class="stamp pass">READY</span><h3>编译环境已就绪</h3></div>' +
-        '<p>版本 v' + esc(ver) + (S.env.clang ? ' · clang ' + esc(S.env.clang) : '') + '。工具链、源码与补丁均已校验，可以开始编译。</p>' +
+        '<div class="state-head"><span class="stamp pass">就绪</span><h3>编译环境已就绪</h3></div>' +
+        '<p>版本 ' + esc(ver) + (S.env.clang ? ' · clang ' + esc(S.env.clang) : '') + '。工具链、源码与补丁均已校验，可以开始编译。</p>' +
         panelActions([['进入工作台', 'to-bench', 'btn btn-primary btn-sm']]) +
         '</div>';
     } else if (S.task && S.task.kind === 'env' && flow && (flow.phase === 'download' || flow.phase === 'verify' || flow.phase === 'install')) {
@@ -1361,19 +1361,19 @@
         var pct = envPct(flow);
         var tot = Number(flow.total) > 0 ? fmtBytes(flow.total) : '—';
         html = '<div class="panel">' +
-          '<div class="phase-head"><span class="phase-step mono">DOWNLOAD / 下载环境包</span><span class="phase-pct mono">' + pct + '%</span></div>' +
+          '<div class="phase-head"><span class="phase-step">下载环境包</span><span class="phase-pct mono">' + pct + '%</span></div>' +
           '<div class="bar"><i style="width:' + pct + '%"></i></div>' +
           '<div class="phase-meta">' + fmtBytes(flow.bytes || 0) + ' / ' + tot + ' · ' + (flow.resumed ? '继续未完成的下载' : '正在下载') + '；完成后自动校验 SHA-256 并安装</div>' +
           '</div>';
       } else if (flow.phase === 'install') {
         html = '<div class="panel">' +
-          '<div class="phase-head"><span class="phase-step mono">INSTALL / 解压安装编译环境</span><span class="phase-pct mono">…</span></div>' +
+          '<div class="phase-head"><span class="phase-step">解压安装编译环境</span><span class="phase-pct mono">…</span></div>' +
           '<div class="bar indet"><i></i></div>' +
           '<div class="phase-meta">' + (flow.resumed ? '已重新连接安装会话；' : '') + '正在解压 rootfs 并配置 clang 工具链。请保持充电、不要关机（约 1–3 分钟，视机型而定）。</div>' +
           '</div>';
       } else {
         html = '<div class="panel">' +
-          '<div class="phase-head"><span class="phase-step mono">VERIFY / 核对安装结果</span><span class="phase-pct mono">…</span></div>' +
+          '<div class="phase-head"><span class="phase-step">核对安装结果</span><span class="phase-pct mono">…</span></div>' +
           '<div class="bar indet"><i></i></div>' +
           '<div class="phase-meta">正在读取后端状态，确认环境标记与工具链可用…</div>' +
           '</div>';
@@ -1382,7 +1382,7 @@
       var title = flow.errorPhase === 'install' ? '环境安装失败' : (flow.errorPhase === 'precheck' ? '环境准备未完成' : '环境下载失败');
       var retryLabel = (flow.errorPhase === 'install' && flow.localPath) ? '重试安装' : (flow.errorPhase === 'precheck' ? '重试' : '重试下载并安装');
       html = '<div class="panel panel-danger">' +
-        '<div class="state-head"><span class="stamp danger">FAILED</span><h3>' + title + '</h3></div>' +
+        '<div class="state-head"><span class="stamp danger">失败</span><h3>' + title + '</h3></div>' +
         '<p>' + esc(flow.error || '环境准备失败') + '</p>' +
         (flow.diag ? '<pre class="boot-diag mono">' + esc(flow.diag) + '</pre>' : '') +
         panelActions([
@@ -1393,7 +1393,7 @@
         '</div>';
     } else if (!eff.ready) {
       html = '<div class="panel panel-warn">' +
-        '<div class="state-head"><span class="stamp warn">WAIT</span><h3>环境包尚未发布</h3></div>' +
+        '<div class="state-head"><span class="stamp warn">待发布</span><h3>环境包尚未发布</h3></div>' +
         '<p>config.js 中还没有有效的环境包地址与校验值。当前可先进入工作台准备管理器 APK；环境包发布后，点「重新检测」即可自动下载安装。</p>' +
         panelActions([
           ['重新检测', 'env-recheck', 'btn btn-primary btn-sm'],
@@ -1402,8 +1402,8 @@
         '</div>';
     } else {
       html = '<div class="panel">' +
-        '<div class="state-head"><span class="stamp warn">PENDING</span><h3>编译环境尚未安装</h3></div>' +
-        '<p>环境包 v' + esc(eff.version) + '（' + fmtBytes(eff.size) + '）将自动下载、校验 SHA-256 并解压安装。全部在这台手机上完成。</p>' +
+        '<div class="state-head"><span class="stamp warn">待安装</span><h3>编译环境尚未安装</h3></div>' +
+        '<p>环境包 ' + esc(eff.version) + '（' + fmtBytes(eff.size) + '）将自动下载、校验 SHA-256 并解压安装。全部在这台手机上完成。</p>' +
         panelActions([
           ['下载并安装', 'env-retry', 'btn btn-primary btn-sm'],
           ['先去工作台', 'to-bench', 'btn btn-ghost btn-sm']
@@ -1865,7 +1865,7 @@
   }
   function resetBuildScreen(cfg, startedAt) {
     if ($('build-eyebrow-mode')) $('build-eyebrow-mode').textContent = managerLabel(cfg.manager) + ' · ' + cfg.jobs + ' 并发';
-    if ($('build-title')) $('build-title').textContent = '正在锻打。';
+    if ($('build-title')) $('build-title').textContent = '正在编译';
     if ($('build-sub')) $('build-sub').textContent = cfgSummary(cfg) + ' · 只生成文件，不写入任何分区';
     if ($('build-timer')) $('build-timer').textContent = '00:00:00';
     if ($('build-stage-label')) $('build-stage-label').textContent = '启动后端…';
@@ -1959,7 +1959,7 @@
     b.errorMsg = msg;
     b.errorDiag = diag;
     if (S.screen !== 'build') setScreen('build', ['workbench']);
-    if ($('build-title')) $('build-title').textContent = '编译失败。';
+    if ($('build-title')) $('build-title').textContent = '编译失败';
     if ($('build-sub')) $('build-sub').textContent = cfgSummary(b.cfg) + ' · 编译未完成，未生成可信结果';
     if ($('build-error')) $('build-error').hidden = false;
     if ($('build-error-title')) $('build-error-title').textContent = title;
@@ -2025,7 +2025,7 @@
     S.resultOrigin = 'build';
     S.resultDuration = dur;
     applyBuildStage('done');
-    if ($('build-title')) $('build-title').textContent = '构建完成。';
+    if ($('build-title')) $('build-title').textContent = '编译完成';
     if ($('build-sub')) $('build-sub').textContent = cfgSummary(b.cfg) + ' · 只生成文件，不写入任何分区';
     if ($('build-error')) $('build-error').hidden = true;
     if ($('build-actions')) $('build-actions').hidden = true;
@@ -2039,7 +2039,7 @@
     if (!b) { toast('没有可查看的编译日志'); return; }
     if (b.done && b.ok) {
       if ($('build-eyebrow-mode')) $('build-eyebrow-mode').textContent = managerLabel(b.cfg.manager) + ' · ' + b.cfg.jobs + ' 并发';
-      if ($('build-title')) $('build-title').textContent = '构建日志。';
+      if ($('build-title')) $('build-title').textContent = '编译日志';
       if ($('build-sub')) $('build-sub').textContent = cfgSummary(b.cfg) + ' · 只生成文件，不写入任何分区';
       if ($('build-error')) $('build-error').hidden = true;
       if ($('build-actions')) $('build-actions').hidden = true;
@@ -2054,6 +2054,14 @@
   }
 
   // -------------------------------------------------------------------- result
+  function shaHtml(v) {
+    var s = String(v == null ? '' : v);
+    if (s.length !== 64 || /[^0-9a-fA-F]/.test(s)) return esc(s);
+    var parts = [];
+    for (var i = 0; i < 64; i += 16) parts.push('<span class="sha-group">' + s.slice(i, i + 16) + '</span>');
+    return parts.join(' ');
+  }
+
   function renderResult() {
     var r = S.result;
     if (!r) return;
@@ -2067,20 +2075,20 @@
     }
     if ($('res-cert-id')) {
       var base = (r.out_dir || '').split('/').filter(Boolean).pop();
-      $('res-cert-id').textContent = base || (r.built_at || '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 20) || 'KERNELFORGE';
+      $('res-cert-id').textContent = base || (r.built_at || '').replace(/[^0-9A-Za-z_-]/g, '').slice(0, 20) || '—';
     }
     var stamp = $('res-stamp');
     if (stamp) {
-      if (S.preview) { stamp.textContent = 'PREVIEW'; stamp.className = 'stamp warn'; }
-      else if (origin === 'latest') { stamp.textContent = 'RECORD'; stamp.className = 'stamp warn'; }
-      else { stamp.textContent = 'PASS'; stamp.className = 'stamp pass'; }
+      if (S.preview) { stamp.textContent = '预览数据'; stamp.className = 'stamp warn'; }
+      else if (origin === 'latest') { stamp.textContent = '历史记录'; stamp.className = 'stamp warn'; }
+      else { stamp.textContent = '校验通过'; stamp.className = 'stamp pass'; }
     }
     var rows = [
-      ['MANAGER', r.manager_label || managerLabel(r.manager), false],
-      ['SOURCE', resultSourceLabel(r), false],
-      ['BUILT', r.built_at || '—', true],
-      ['DURATION', (r.duration_ms ? fmtDur(r.duration_ms) : '—'), true],
-      ['OUTPUT DIR', r.out_dir || '—', true]
+      ['管理器', r.manager_label || managerLabel(r.manager), false],
+      ['内核源', resultSourceLabel(r), false],
+      ['构建时间', r.built_at || '—', true],
+      ['用时', (r.duration_ms ? fmtDur(r.duration_ms) : '—'), true],
+      ['输出目录', r.out_dir || '—', true]
     ];
     var meta = '';
     for (var i = 0; i < rows.length; i++) {
@@ -2090,20 +2098,20 @@
 
     var arts = '';
     arts += '<div class="art">' +
-      '<div class="art-head"><span class="art-label">BOOT.IMG</span><button class="copy-btn mono" type="button" data-copy="' + esc(r.boot) + '" data-copylabel="已复制 boot.img 路径">复制路径</button></div>' +
+      '<div class="art-head"><span class="art-label mono">boot.img</span><button class="copy-btn" type="button" data-copy="' + esc(r.boot) + '" data-copylabel="已复制 boot.img 路径">复制路径</button></div>' +
       '<div class="art-path">' + esc(r.boot) + '</div>' +
-      '<div class="sha-row"><span class="sha-label">SHA-256</span><span class="sha-val">' + esc(r.sha256) + '</span><button class="copy-btn mono" type="button" data-copy="' + esc(r.sha256) + '" data-copylabel="已复制 boot.img SHA-256">复制</button></div>' +
+      '<div class="sha-row"><span class="sha-label">SHA-256</span><span class="sha-val">' + shaHtml(r.sha256) + '</span><button class="copy-btn" type="button" data-copy="' + esc(r.sha256) + '" data-copylabel="已复制 boot.img SHA-256">复制</button></div>' +
       '</div>';
     if (r.image) {
       arts += '<div class="art">' +
-        '<div class="art-head"><span class="art-label">IMAGE.GZ</span><button class="copy-btn mono" type="button" data-copy="' + esc(r.image) + '" data-copylabel="已复制 Image.gz 路径">复制路径</button></div>' +
+        '<div class="art-head"><span class="art-label mono">Image.gz</span><button class="copy-btn" type="button" data-copy="' + esc(r.image) + '" data-copylabel="已复制 Image.gz 路径">复制路径</button></div>' +
         '<div class="art-path">' + esc(r.image) + '</div>' +
-        '<div class="sha-row"><span class="sha-label">SHA-256</span><span class="sha-val">' + esc(r.image_sha256 || '后端未提供') + '</span>' +
-        (r.image_sha256 ? '<button class="copy-btn mono" type="button" data-copy="' + esc(r.image_sha256) + '" data-copylabel="已复制 Image.gz SHA-256">复制</button>' : '') +
+        '<div class="sha-row"><span class="sha-label">SHA-256</span><span class="sha-val">' + shaHtml(r.image_sha256 || '后端未提供') + '</span>' +
+        (r.image_sha256 ? '<button class="copy-btn" type="button" data-copy="' + esc(r.image_sha256) + '" data-copylabel="已复制 Image.gz SHA-256">复制</button>' : '') +
         '</div></div>';
     }
     arts += '<div class="art">' +
-      '<div class="art-head"><span class="art-label">OUTPUT DIR</span><button class="copy-btn mono" type="button" data-copy="' + esc(r.out_dir || '') + '" data-copylabel="已复制输出目录">复制路径</button></div>' +
+      '<div class="art-head"><span class="art-label">输出目录</span><button class="copy-btn" type="button" data-copy="' + esc(r.out_dir || '') + '" data-copylabel="已复制输出目录">复制路径</button></div>' +
       '<div class="art-path">' + esc(r.out_dir || '后端未返回输出目录') + '</div>' +
       '</div>';
     if ($('res-artifacts')) $('res-artifacts').innerHTML = arts;
@@ -2385,13 +2393,13 @@
     } else if (m.phase === 'download') {
       var pct = (m.total > 0) ? Math.min(100, Math.floor((m.bytes || 0) * 100 / m.total)) : null;
       h = '<div class="panel">' +
-        '<div class="phase-head"><span class="phase-step mono">DOWNLOAD / 下载管理器 APK</span><span class="phase-pct mono">' + (pct == null ? '…' : pct + '%') + '</span></div>' +
+        '<div class="phase-head"><span class="phase-step">下载管理器 APK</span><span class="phase-pct mono">' + (pct == null ? '…' : pct + '%') + '</span></div>' +
         (pct == null ? '<div class="bar indet"><i></i></div>' : '<div class="bar"><i style="width:' + pct + '%"></i></div>') +
         '<div class="phase-meta">' + fmtBytes(m.bytes || 0) + (m.total > 0 ? ' / ' + fmtBytes(m.total) : '') + ' · 下载完成后会校验下载结果、复制到公开目录并尝试 pm install -r 安装</div>' +
         '</div>';
     } else if (m.phase === 'install') {
       h = '<div class="panel">' +
-        '<div class="phase-head"><span class="phase-step mono">INSTALL / 复制并安装</span><span class="phase-pct mono">…</span></div>' +
+        '<div class="phase-head"><span class="phase-step">复制并安装</span><span class="phase-pct mono">…</span></div>' +
         '<div class="bar indet"><i></i></div>' +
         '<div class="phase-meta">正在执行 mkdir -p / cp / chmod 644 与 pm install -r；APK 副本会保存到公开目录，若系统弹窗拦截可手动安装。' +
         (m.dest ? '<br><span class="mono">' + esc(m.dest) + '</span>' : '') + '</div>' +
@@ -2400,12 +2408,12 @@
       var extra = '';
       if (m.dest) extra += '<span>APK 副本：' + esc(m.dest) + '</span>';
       if (m.apkSha) extra += '<span>下载文件 SHA-256：' + esc(m.apkSha) + '</span>';
-      h = '<div class="mgr-ok"><span class="stamp pass">DONE</span><div class="mgr-ok-body"><b>管理器已安装</b>' +
+      h = '<div class="mgr-ok"><span class="stamp pass">完成</span><div class="mgr-ok-body"><b>管理器已安装</b>' +
         '<span>官方 KernelSU ' + esc(String(CFG.OFFICIAL_KSU_VERSION || 'v0.9.5')) + ' · pm install -r 返回 Success</span>' + extra + '</div></div>';
     } else if (m.phase === 'error') {
       var title = m.errorPhase === 'install' ? '管理器安装失败' : '管理器下载失败';
       h = '<div class="panel panel-danger">' +
-        '<div class="state-head"><span class="stamp danger">FAILED</span><h3>' + title + '</h3></div>' +
+        '<div class="state-head"><span class="stamp danger">失败</span><h3>' + title + '</h3></div>' +
         '<p>' + esc(m.error || '管理器准备失败') + '</p>' +
         (m.diag ? '<pre class="boot-diag mono">' + esc(m.diag) + '</pre>' : '') +
         '<p class="hint">' + (m.errorPhase === 'install'
@@ -2444,14 +2452,14 @@
     if ($('np-kernel')) $('np-kernel').textContent = S.info.kernel || '—';
     var ready = !!(S.backendReady && S.env.installed);
     var stamp = $('np-stamp');
-    if (stamp) { stamp.textContent = ready ? 'READY' : 'SETUP'; stamp.className = 'stamp ' + (ready ? 'pass' : 'warn'); }
+    if (stamp) { stamp.textContent = ready ? '可编译' : '待准备'; stamp.className = 'stamp ' + (ready ? 'pass' : 'warn'); }
     var strip = $('env-strip');
     if (strip) {
       var eff = envEffective();
       var h = '';
       if (S.env.installed) {
-        h = '<div class="env-ok-line"><i class="led"></i><span class="mono">ENV READY</span><span>编译环境 v' + esc(S.env.version || eff.version || '—') + ' 已就绪' + (S.env.clang ? ' · clang ' + esc(S.env.clang) : '') + '</span>' +
-          '<button class="link-btn" type="button" data-act="go-env" style="margin-left:auto">查看环境</button></div>';
+        h = '<div class="env-ok-line"><i class="led"></i><span>编译环境已就绪 · <span class="mono">' + esc(S.env.version || eff.version || '—') + '</span>' + (S.env.clang ? ' · clang <span class="mono">' + esc(S.env.clang) + '</span>' : '') + '</span>' +
+          '<button class="link-btn" type="button" data-act="go-env">查看环境</button></div>';
       } else if (S.task && S.task.kind === 'env') {
         h = '<div class="env-warn"><div class="env-warn-text"><b>编译环境正在准备</b><span>下载、校验并安装环境包；完成后即可开始编译。</span></div>' +
           '<button class="btn btn-ghost btn-sm" type="button" data-act="go-env">查看进度</button></div>';
@@ -2473,7 +2481,7 @@
       if (lr) {
         card.hidden = false;
         if ($('latest-title')) $('latest-title').textContent = (lr.manager_label || managerLabel(lr.manager)) + ' · ' + resultSourceLabel(lr);
-        if ($('latest-meta')) $('latest-meta').textContent = [lr.built_at || '—', 'SHA ' + lr.sha256.slice(0, 12) + '…', lr.out_dir || '—'].join(' · ');
+        if ($('latest-meta')) $('latest-meta').textContent = [lr.built_at || '—', 'SHA-256 ' + lr.sha256.slice(0, 12) + '…', lr.out_dir || '—'].join(' · ');
       } else {
         card.hidden = true;
       }
@@ -2492,6 +2500,10 @@
     Object.keys(map).forEach(function (id) {
       var el = $(id);
       if (el && document.activeElement !== el && el.value !== map[id]) el.value = map[id];
+    });
+    $$('.opt').forEach(function (el) {
+      var inp = el.querySelector('input');
+      if (inp) el.classList.toggle('is-on', !!inp.checked);
     });
   }
 
@@ -2515,30 +2527,30 @@
     var eff = envEffective();
     if ($('set-device')) {
       $('set-device').innerHTML = kvHtml([
-        ['型号', d.model || info.model || '—'],
-        ['设备', d.device || info.device || '—'],
+        ['型号', d.model || info.model || '—', 'mono'],
+        ['设备', d.device || info.device || '—', 'mono'],
         ['系统', info.android ? ('Android ' + info.android + (info.sdkInt ? ' · SDK ' + info.sdkInt : '')) : '—'],
-        ['内核', info.kernel || '—'],
-        ['ABI', info.abi || '—'],
-        ['槽位', 'slot ' + (d.slot || 'a')]
+        ['内核', info.kernel || '—', 'mono'],
+        ['ABI', info.abi || '—', 'mono'],
+        ['槽位', String(d.slot || 'a').toUpperCase() + ' 槽']
       ]);
     }
     if ($('set-app')) {
       $('set-app').innerHTML = kvHtml([
         ['版本', 'v' + (info.appVersion || CFG.APP_VERSION || '—') + (info.versionCode ? ' · ' + info.versionCode : '')],
-        ['包名', info.packageName || '—'],
+        ['包名', info.packageName || '—', 'mono'],
         ['模式', S.preview ? ('预览模式 · ' + S.preview) : '正常模式'],
-        ['构建', S.preview ? 'DEBUG · 预览数据' : (info.debug ? 'DEBUG' : 'RELEASE')]
+        ['构建', S.preview ? '调试版 · 预览数据' : (info.debug ? '调试版' : '正式版')]
       ]);
     }
     if ($('set-backend')) {
       var src = st.source || {};
       $('set-backend').innerHTML = kvHtml([
         ['后端脚本', S.backendReady ? '已释放到 host/' : '未释放'],
-        ['后端版本', st.backend_version || '—'],
-        ['编译环境', S.env.installed ? ('已安装 · v' + (S.env.version || eff.version || '—')) : '未安装'],
-        ['工具链', S.env.clang || '—'],
-        ['源码基线', src.commit ? (String(src.branch || '—') + ' · ' + String(src.commit).slice(0, 12)) : '—']
+        ['后端版本', st.backend_version || '—', 'mono'],
+        ['编译环境', S.env.installed ? ('已安装 · ' + (S.env.version || eff.version || '—')) : '未安装'],
+        ['工具链', S.env.clang || '—', 'mono'],
+        ['源码基线', src.commit ? (String(src.branch || '—') + ' · ' + String(src.commit).slice(0, 12)) : '—', 'mono']
       ]);
     }
     if ($('set-perm')) {
@@ -2554,13 +2566,13 @@
     if ($('set-paths')) {
       var hd = info.hostDir || '/data/local/tmp/kernelforge/host';
       $('set-paths').innerHTML = kvHtml([
-        ['工作目录', info.workDir || '—'],
-        ['后端目录', hd],
-        ['公共目录', publicDir()],
-        ['后端入口', hostBin()],
-        ['日志目录', hd + '/logs'],
-        ['下载缓存', info.downloadsDir || '—'],
-        ['应用文件', info.filesDir || '—']
+        ['工作目录', info.workDir || '—', 'mono'],
+        ['后端目录', hd, 'mono'],
+        ['公共目录', publicDir(), 'mono'],
+        ['后端入口', hostBin(), 'mono'],
+        ['日志目录', hd + '/logs', 'mono'],
+        ['下载缓存', info.downloadsDir || '—', 'mono'],
+        ['应用文件', info.filesDir || '—', 'mono']
       ]);
     }
     var nb = $('set-notify-btn');

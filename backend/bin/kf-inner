@@ -77,6 +77,21 @@ export KBUILD_BUILD_USER=KernelForge
 export KBUILD_BUILD_HOST=kernelforge
 export GIT_TERMINAL_PROMPT=0
 
+# Linux 4.14 顶层 Makefile 用普通赋值（CC = $(CROSS_COMPILE)gcc 等）覆盖
+# 环境变量，只 export 会让实际编译器回退到 aarch64-linux-gnu-gcc。必须把
+# 这些变量放到 make 命令行，命令行变量优先级最高。config 与 build 都传，
+# 避免 .config 与真实编译器的能力探测不一致。
+MAKE_CC_ARGS=(
+    CC=clang
+    CLANG_TRIPLE=aarch64-linux-gnu-
+    LD=ld.lld
+    AR=llvm-ar
+    NM=llvm-nm
+    OBJCOPY=llvm-objcopy
+    OBJDUMP=llvm-objdump
+    STRIP=llvm-strip
+)
+
 CLANG_LINE="$("$TOOLCHAIN/clang" --version | head -n 1)"
 say "[kf] KernelForge 后端编译任务"
 say "[kf] manager=$MANAGER  source=$SOURCE  jobs=$JOBS  build=$BUILD_ID"
@@ -293,7 +308,7 @@ fi
 # ------------------------------------------------------------------- config
 say "[kf] 生成 .config（chopin_user_defconfig + 管理器配置片段）"
 rm -rf "$OUT"
-if ! make O="$OUT" ARCH=arm64 chopin_user_defconfig; then
+if ! make O="$OUT" ARCH=arm64 "${MAKE_CC_ARGS[@]}" chopin_user_defconfig; then
     die "生成 chopin_user_defconfig 失败"
 fi
 if [ "$MANAGER" = "official" ]; then
@@ -304,7 +319,7 @@ fi
 if ! bash scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$FRAG"; then
     die "合并管理器配置片段失败"
 fi
-if ! make O="$OUT" ARCH=arm64 olddefconfig; then
+if ! make O="$OUT" ARCH=arm64 "${MAKE_CC_ARGS[@]}" olddefconfig; then
     die "olddefconfig 失败"
 fi
 [ -f "$OUT/.config" ] || die "未生成 .config"
@@ -342,18 +357,25 @@ stage build
 # (it is optional in the result/export code).
 say "[kf] 开始编译内核 Image.gz（-j$JOBS，不重建 dtb、不构建 modules）；这通常需要 20–40 分钟，请保持充电/不要杀进程"
 BUILD_START="$(date +%s)"
-if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y Image.gz; then
+if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y "${MAKE_CC_ARGS[@]}" Image.gz; then
     die "内核编译失败（Image.gz，详见上方编译日志）"
 fi
 BUILD_END="$(date +%s)"
 say "[kf] 编译命令结束，用时 $((BUILD_END - BUILD_START)) 秒"
+
+# 必须核对实际编译器，而不是只看上面的 clang --version 横幅。compile.h 由
+# 真实使用的 $(CC) 生成；这里若仍是 GCC，说明 Makefile 变量又被覆盖了。
+if ! grep -q 'clang version 13' "$OUT/include/generated/compile.h" 2>/dev/null; then
+    die "实际编译器不是 Clang 13：$(grep -m1 '^#define LINUX_COMPILER' "$OUT/include/generated/compile.h" 2>/dev/null || echo '缺少 include/generated/compile.h')"
+fi
+say "[kf] 实际编译器校验通过：$(sed -n 's/^#define LINUX_COMPILER //p' "$OUT/include/generated/compile.h")"
 
 IMG_GZ="$OUT/arch/arm64/boot/Image.gz"
 IMG_DTB="$OUT/arch/arm64/boot/Image.gz-dtb"
 IMG="$OUT/arch/arm64/boot/Image"
 if [ ! -f "$IMG_GZ" ]; then
     say "[kf] 未找到 Image.gz，补生成 Image.gz ..."
-    if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y Image.gz; then
+    if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y "${MAKE_CC_ARGS[@]}" Image.gz; then
         die "生成 Image.gz 失败"
     fi
 fi
