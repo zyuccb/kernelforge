@@ -1,0 +1,43 @@
+== versions ==
+Ubuntu clang version 13.0.1-2ubuntu2.2
+Target: aarch64-unknown-linux-gnu
+Ubuntu LLD 13.0.1 (compatible with GNU linkers)
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.5) 11.4.0
+GNU Make 4.3
+git version 2.34.1
+bison (GNU Bison) 3.8.2
+flex 2.6.4
+bc 1.07.1
+This is perl 5, version 34, subversion 0 (v5.34.0) built for aarch64-linux-gnu-thread-multi
+Python 3.10.12
+== cross compile test (aarch64 target, freestanding) ==
+t.o: ELF 64-bit LSB relocatable, ARM aarch64, version 1 (SYSV), not stripped
+t.elf: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, not stripped
+== cross binutils test ==
+t2.o: ELF 64-bit LSB relocatable, ARM aarch64, version 1 (SYSV), not stripped
+t3.o: no symbols
+== host gcc test ==
+HOST_GCC_OK
+== kconfig host tool build (make -C scripts/kconfig conf) ==
+KCONFIG_BUILD_FAIL
+/usr/bin/ld: conf.c:(.text+0x1aec): undefined reference to `conf_set_all_new_symbols'
+/usr/bin/ld: conf.c:(.text+0x1af8): undefined reference to `conf_set_all_new_symbols'
+/usr/bin/ld: conf.c:(.text+0x1b08): undefined reference to `conf_set_all_new_symbols'
+/usr/bin/ld: /tmp/ccja5Nqj.o:conf.c:(.text+0x1b20): more undefined references to `conf_set_all_new_symbols' follow
+/usr/bin/ld: /tmp/ccja5Nqj.o: in function `main':
+conf.c:(.text+0x1b30): undefined reference to `rootmenu'
+/usr/bin/ld: conf.c:(.text+0x1b34): undefined reference to `rootmenu'
+/usr/bin/ld: conf.c:(.text+0x1b3c): undefined reference to `rootmenu'
+/usr/bin/ld: conf.c:(.text+0x1b40): undefined reference to `rootmenu'
+/usr/bin/ld: conf.c:(.text+0x1b6c): undefined reference to `rootmenu'
+/usr/bin/ld: /tmp/ccja5Nqj.o:conf.c:(.text+0x1b70): more undefined references to `rootmenu' follow
+/usr/bin/ld: /tmp/ccja5Nqj.o: in function `main':
+conf.c:(.text+0x1bd8): undefined reference to `conf_get_changed'
+/usr/bin/ld: conf.c:(.text+0x1bec): undefined reference to `conf_write'
+/usr/bin/ld: conf.c:(.text+0x1c24): undefined reference to `conf_write_autoconf'
+/usr/bin/ld: conf.c:(.text+0x1c74): undefined reference to `conf_write_defconfig'
+/usr/bin/ld: conf.c:(.text+0x1cc8): undefined reference to `conf_write'
+collect2: error: ld returned 1 exit status
+make: *** [<builtin>: conf] Error 1
+make: Leaving directory '/tmp/kf-sanity/scripts/kconfig'
+ls: cannot access 'scripts/kconfig/conf': No such file or directory

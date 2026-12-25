@@ -1,0 +1,580 @@
+#!/system/bin/sh
+# KernelForge backend (Android side).
+#
+#   kf status [--json]
+#   kf env-install <abs-path-to-kernelforge-env-arm64.tar.gz>
+#   kf build --manager official|sukisu --source builtin|git|local \
+#            [--repo URL --ref REF | --path /abs/source] --jobs 1|2
+#
+# This tool only downloads/installs the build environment, prepares kernel
+# source, applies manager patches, compiles, and packages boot.img / Image.gz.
+# It NEVER writes to a block device and has no flash command. Flashing is left
+# entirely to the user, after they back up their current boot image.
+set -u
+
+SELF="$0"
+BIN_DIR="$(CDPATH= cd -- "$(dirname -- "$SELF")" 2>/dev/null && pwd)"
+[ -n "${BIN_DIR:-}" ] || BIN_DIR="/data/local/tmp/kernelforge/host/bin"
+HOST_DIR="$(CDPATH= cd -- "$BIN_DIR/.." 2>/dev/null && pwd)"
+[ -n "${HOST_DIR:-}" ] || HOST_DIR="/data/local/tmp/kernelforge/host"
+WORK_DIR="$(CDPATH= cd -- "$HOST_DIR/.." 2>/dev/null && pwd)"
+[ -n "${WORK_DIR:-}" ] || WORK_DIR="/data/local/tmp/kernelforge"
+export KF_WORK="$WORK_DIR"
+
+if [ ! -f "$HOST_DIR/config.env" ]; then
+    printf 'KF_ERROR=后端配置缺失：%s/config.env\n' "$HOST_DIR"
+    exit 1
+fi
+# shellcheck disable=SC1091
+. "$HOST_DIR/config.env"
+
+ROOTFS="$WORK_DIR/rootfs"
+PUBLIC_DIR="${KF_PUBLIC_DIR:-$PUBLIC_DIR}"
+BOOT_TEMPLATE="${KF_BOOT_TEMPLATE:-/dev/block/by-name/boot_a}"
+LOG=""
+LOCK_HELD=0
+LOCKDIR="$HOST_DIR/meta/kf.lock.d"
+FIFO=""
+WORK_ID_DIR=""
+
+cleanup() {
+    if [ -n "${FIFO:-}" ]; then
+        rm -f "$FIFO" 2>/dev/null || true
+    fi
+    if [ "$LOCK_HELD" = "1" ]; then
+        sh "$BIN_DIR/env-umount.sh" >/dev/null 2>&1 || true
+        if [ -n "${WORK_ID_DIR:-}" ] && [ "${KF_KEEP_WORK:-0}" != "1" ]; then
+            rm -rf "$WORK_ID_DIR" 2>/dev/null || true
+        fi
+    fi
+    if [ "$LOCK_HELD" = "1" ] && [ -f "$LOCKDIR/pid" ]; then
+        _lp="$(cat "$LOCKDIR/pid" 2>/dev/null | tr -d '\r\n')"
+        if [ "$_lp" = "$$" ]; then
+            rm -rf "$LOCKDIR" 2>/dev/null || true
+        fi
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+log() {
+    printf '%s\n' "$*"
+    if [ -n "${LOG:-}" ]; then
+        printf '%s\n' "$*" >> "$LOG" 2>/dev/null || true
+    fi
+}
+
+err() {
+    printf 'KF_ERROR=%s\n' "$*"
+    if [ -n "${LOG:-}" ]; then
+        printf 'KF_ERROR=%s\n' "$*" >> "$LOG" 2>/dev/null || true
+    fi
+    exit 1
+}
+
+stage_marker() {
+    printf 'KF_STAGE=%s\n' "$1"
+    if [ -n "${LOG:-}" ]; then
+        printf 'KF_STAGE=%s\n' "$1" >> "$LOG" 2>/dev/null || true
+    fi
+}
+
+json_escape() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g' | tr -d '\r\n'
+}
+
+require_root() {
+    [ "$(id -u 2>/dev/null)" = "0" ] || err "需要 root 权限：请在 Root 管理器中允许内核工坊获取 root"
+}
+
+ensure_dirs() {
+    mkdir -p "$HOST_DIR/out" "$HOST_DIR/logs" "$HOST_DIR/meta" "$HOST_DIR/downloads" "$HOST_DIR/work" || err "无法创建 KernelForge 数据目录"
+}
+
+check_device() {
+    _dev="$(getprop ro.product.device 2>/dev/null | tr -d '\r\n')"
+    if [ "$_dev" != "$TARGET_DEVICE" ]; then
+        err "当前设备为 ${_dev:-未知}，本工具只支持 Chopin（M2104K10AC）"
+    fi
+}
+
+check_env_installed() {
+    if [ ! -f "$ROOTFS/etc/kf-env-version" ]; then
+        err "编译环境尚未安装，请先在软件里安装编译环境"
+    fi
+    _marker="$(head -n 1 "$ROOTFS/etc/kf-env-version" 2>/dev/null | tr -d '\r')"
+    if [ "$_marker" != "$ENV_VERSION" ]; then
+        err "编译环境版本不匹配（当前: ${_marker:-无}，需要: $ENV_VERSION），请重新安装环境"
+    fi
+    [ -x "$ROOTFS/usr/bin/clang-13" ] || err "编译环境不完整（缺少 clang-13），请重新安装环境"
+    [ -x "$ROOTFS/usr/bin/bash" ] || err "编译环境不完整（缺少 bash），请重新安装环境"
+}
+
+acquire_lock() {
+    mkdir -p "$HOST_DIR/meta" || err "无法创建 meta 目录"
+    if mkdir "$LOCKDIR" 2>/dev/null; then
+        printf '%s\n' "$$" > "$LOCKDIR/pid" 2>/dev/null || true
+        LOCK_HELD=1
+        return 0
+    fi
+    _oldpid="$(cat "$LOCKDIR/pid" 2>/dev/null | tr -d '\r\n')"
+    if [ -z "$_oldpid" ]; then
+        sleep 1
+        _oldpid="$(cat "$LOCKDIR/pid" 2>/dev/null | tr -d '\r\n')"
+    fi
+    if [ -n "$_oldpid" ] && kill -0 "$_oldpid" 2>/dev/null; then
+        err "另一个构建/环境安装任务正在运行（PID $_oldpid），请等待完成后再试"
+    fi
+    rm -rf "$LOCKDIR" 2>/dev/null || true
+    if mkdir "$LOCKDIR" 2>/dev/null; then
+        printf '%s\n' "$$" > "$LOCKDIR/pid" 2>/dev/null || true
+        LOCK_HELD=1
+        return 0
+    fi
+    err "无法获取构建锁，请稍后重试"
+}
+
+# --------------------------------------------------------------------- status
+status_cmd() {
+    require_root
+    _installed="false"
+    _marker=""
+    _clang=""
+    if [ -f "$ROOTFS/etc/kf-env-version" ]; then
+        _marker="$(head -n 1 "$ROOTFS/etc/kf-env-version" 2>/dev/null | tr -d '\r')"
+    fi
+    # The env's /opt/kf-toolchain/bin/clang is an absolute symlink created for
+    # the chroot; from Android / it resolves under the host's /usr, so test the
+    # real target file inside the rootfs instead.
+    if [ "$_marker" = "$ENV_VERSION" ] && [ -x "$ROOTFS/usr/bin/clang-13" ]; then
+        _installed="true"
+        _clang="$TOOLCHAIN_CLANG"
+    fi
+    _model="$(getprop ro.product.model 2>/dev/null | tr -d '\r\n')"
+    _device="$(getprop ro.product.device 2>/dev/null | tr -d '\r\n')"
+    _android="$(getprop ro.build.version.release 2>/dev/null | tr -d '\r\n')"
+    _suffix="$(getprop ro.boot.slot_suffix 2>/dev/null | tr -d '\r\n')"
+    _slot="${_suffix#_}"
+    _boot_a="$(readlink -f /dev/block/by-name/boot_a 2>/dev/null | tr -d '\r\n')"
+    if [ -z "$_boot_a" ]; then _boot_a="/dev/block/by-name/boot_a"; fi
+    _latest="null"
+    if [ -f "$HOST_DIR/out/latest.json" ]; then
+        _first="$(head -c 1 "$HOST_DIR/out/latest.json" 2>/dev/null)"
+        if [ "$_first" = "{" ]; then
+            _latest="$(cat "$HOST_DIR/out/latest.json")"
+        fi
+    fi
+    _e_model="$(json_escape "$_model")"
+    _e_device="$(json_escape "$_device")"
+    _e_android="$(json_escape "$_android")"
+    _e_slot="$(json_escape "$_slot")"
+    _e_boot_a="$(json_escape "$_boot_a")"
+    _e_marker="$(json_escape "$_marker")"
+    _e_clang="$(json_escape "$_clang")"
+    _e_rootfs="$(json_escape "$ROOTFS")"
+    _e_work="$(json_escape "$WORK_DIR")"
+    _e_public="$(json_escape "$PUBLIC_DIR")"
+    _e_branch="$(json_escape "$SOURCE_BRANCH")"
+    _e_commit="$(json_escape "$SOURCE_COMMIT")"
+    _e_label="$(json_escape "$SOURCE_LABEL")"
+    _e_bv="$(json_escape "$KF_BACKEND_VERSION")"
+    printf 'KF_STATUS={"ok":true,"backend_version":"%s","work_dir":"%s","device":{"model":"%s","device":"%s","android":"%s","slot":"%s","boot_a":"%s"},"source":{"commit":"%s","branch":"%s","label":"%s"},"env":{"installed":%s,"version":"%s","clang":"%s","rootfs":"%s"},"latest":%s,"public_dir":"%s"}\n' \
+        "$_e_bv" "$_e_work" "$_e_model" "$_e_device" "$_e_android" "$_e_slot" "$_e_boot_a" \
+        "$_e_commit" "$_e_branch" "$_e_label" \
+        "$_installed" "$_e_marker" "$_e_clang" "$_e_rootfs" "$_latest" "$_e_public"
+}
+
+# ---------------------------------------------------------------- env-install
+env_install_cmd() {
+    require_root
+    ensure_dirs
+    check_device
+    if [ "$#" -ne 1 ]; then
+        err "用法: kf env-install <环境包.tar.gz 的绝对路径>"
+    fi
+    _tar="$1"
+    case "$_tar" in
+        /*) ;;
+        *) err "环境包路径必须是绝对路径" ;;
+    esac
+    [ -f "$_tar" ] || err "找不到环境包：$_tar"
+    acquire_lock
+
+    LOG="$HOST_DIR/logs/env-install.log"
+    : > "$LOG" 2>/dev/null || true
+    log "[kf] 开始安装编译环境 $ENV_VERSION"
+    _sha="$(sha256sum "$_tar" 2>/dev/null | awk '{print $1}')"
+    _size="$(stat -c %s "$_tar" 2>/dev/null || echo 0)"
+    log "[kf] 环境包: $_tar"
+    log "[kf] 大小: $_size 字节；SHA-256: ${_sha:-计算失败}"
+    if [ "$_sha" != "$ENV_SHA256" ]; then
+        err "环境包 SHA-256 校验失败（期望: $ENV_SHA256，实际: ${_sha:-无}）"
+    fi
+    if [ "$_size" != "$ENV_SIZE" ]; then
+        err "环境包大小不符（期望: $ENV_SIZE，实际: $_size）"
+    fi
+
+    log "[kf] 校验通过，开始解压编译环境（约 681 MB，请稍候）"
+    sh "$BIN_DIR/env-umount.sh" >> "$LOG" 2>&1 || true
+    _new="$WORK_DIR/rootfs.new"
+    _old="$WORK_DIR/rootfs.old"
+    rm -rf "$_new" 2>/dev/null || true
+    mkdir -p "$_new" || err "无法创建环境解压目录（磁盘空间不足？）"
+    if ! tar --numeric-owner -xzf "$_tar" -C "$_new" >> "$LOG" 2>&1; then
+        rm -rf "$_new" 2>/dev/null || true
+        err "解压环境包失败（可能磁盘空间不足或文件损坏）"
+    fi
+    _m="$(head -n 1 "$_new/etc/kf-env-version" 2>/dev/null | tr -d '\r')"
+    if [ "$_m" != "$ENV_VERSION" ]; then
+        rm -rf "$_new" 2>/dev/null || true
+        err "环境包版本不符（包内: ${_m:-无}，需要: $ENV_VERSION）"
+    fi
+    if [ ! -x "$_new/usr/bin/clang-13" ]; then
+        rm -rf "$_new" 2>/dev/null || true
+        err "环境包不完整（缺少 /usr/bin/clang-13）"
+    fi
+    log "[kf] 解压完成，正在切换环境"
+
+    if [ -d "$ROOTFS" ]; then
+        rm -rf "$_old" 2>/dev/null || true
+        if ! mv "$ROOTFS" "$_old"; then
+            rm -rf "$_new" 2>/dev/null || true
+            err "旧环境仍被占用，无法切换。请先结束正在运行的编译/环境安装任务"
+        fi
+    fi
+    if ! mv "$_new" "$ROOTFS"; then
+        if [ -d "$_old" ]; then mv "$_old" "$ROOTFS" 2>/dev/null || true; fi
+        rm -rf "$_new" 2>/dev/null || true
+        err "切换新环境失败"
+    fi
+
+    log "[kf] 新环境已就位，正在自检（chroot + clang）"
+    if ! sh "$BIN_DIR/kf-chroot.sh" /opt/kf-toolchain/bin/clang --version > "$HOST_DIR/logs/env-smoke.log" 2>&1; then
+        sh "$BIN_DIR/env-umount.sh" >/dev/null 2>&1 || true
+        rm -rf "$ROOTFS" 2>/dev/null || true
+        if [ -d "$_old" ]; then mv "$_old" "$ROOTFS" 2>/dev/null || true; fi
+        err "新环境自检失败，已回滚到旧环境（日志: $HOST_DIR/logs/env-smoke.log）"
+    fi
+    _smoke="$(head -n 1 "$HOST_DIR/logs/env-smoke.log" 2>/dev/null | tr -d '\r\n')"
+    log "[kf] 自检通过：${_smoke:-clang}"
+    sh "$BIN_DIR/env-umount.sh" >/dev/null 2>&1 || true
+    rm -rf "$_old" 2>/dev/null || true
+
+    _final="$(head -n 1 "$ROOTFS/etc/kf-env-version" 2>/dev/null | tr -d '\r')"
+    if [ "$_final" != "$ENV_VERSION" ]; then
+        err "安装后版本标记异常（当前: ${_final:-无}）"
+    fi
+    log "[kf] 环境安装完成（版本 $ENV_VERSION）"
+    _e_ver="$(json_escape "$ENV_VERSION")"
+    _e_sha="$(json_escape "$ENV_SHA256")"
+    _e_root="$(json_escape "$ROOTFS")"
+    _e_clang="$(json_escape "$TOOLCHAIN_CLANG")"
+    printf 'KF_ENV={"ok":true,"version":"%s","tar_sha256":"%s","rootfs":"%s","clang":"%s"}\n' \
+        "$_e_ver" "$_e_sha" "$_e_root" "$_e_clang"
+}
+
+# ---------------------------------------------------------------------- build
+copy_optional() {
+    # copy_optional <src> <dst>; failure is fatal, absence is fine.
+    if [ -f "$1" ]; then
+        cp -f "$1" "$2" || err "复制文件失败：$2"
+    fi
+}
+
+build_cmd() {
+    require_root
+    ensure_dirs
+    check_device
+    MANAGER=""; SOURCE=""; JOBS="1"; REPO=""; REF=""; SRC_PATH=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --manager|--source|--jobs|--repo|--ref|--path)
+                [ "$#" -ge 2 ] || err "参数 $1 缺少值"
+                case "$1" in
+                    --manager) MANAGER="$2" ;;
+                    --source) SOURCE="$2" ;;
+                    --jobs) JOBS="$2" ;;
+                    --repo) REPO="$2" ;;
+                    --ref) REF="$2" ;;
+                    --path) SRC_PATH="$2" ;;
+                esac
+                shift 2
+                ;;
+            *) err "未知参数: $1" ;;
+        esac
+    done
+
+    case "$MANAGER" in official|sukisu) ;; *) err "不支持的 manager: ${MANAGER:-（空）}" ;; esac
+    case "$SOURCE" in builtin|git|local) ;; *) err "不支持的 source: ${SOURCE:-（空）}" ;; esac
+    [ "$JOBS" = "1" ] || [ "$JOBS" = "2" ] || err "并发数只允许 1 或 2（当前: ${JOBS:-空}）"
+    if [ "$SOURCE" = "git" ]; then
+        case "$REPO" in
+            http://*|https://*) ;;
+            *) err "git 仓库地址必须以 http:// 或 https:// 开头" ;;
+        esac
+        [ -n "$REF" ] || err "git 源缺少 --ref"
+        case "$REF" in -*) err "非法 git ref: $REF" ;; esac
+        if printf '%s' "$REPO" | grep -q '[[:space:]]' || printf '%s' "$REF" | grep -q '[[:space:]]'; then
+            err "git 仓库地址或 ref 不能包含空白字符"
+        fi
+    fi
+    if [ "$SOURCE" = "local" ]; then
+        [ -n "$SRC_PATH" ] || err "本机源码缺少 --path"
+        case "$SRC_PATH" in /*) ;; *) err "本机源码路径必须是绝对路径" ;; esac
+        while [ "${SRC_PATH%/}" != "$SRC_PATH" ]; do SRC_PATH="${SRC_PATH%/}"; done
+        [ -n "$SRC_PATH" ] || err "本机源码路径不能是 /"
+        [ -d "$SRC_PATH" ] || err "本机源码目录不存在：$SRC_PATH"
+        case "$SRC_PATH" in
+            "$WORK_DIR"|"$WORK_DIR"/*) err "本机源码不能位于 KernelForge 工作目录内：$SRC_PATH" ;;
+        esac
+        case "$WORK_DIR" in
+            "$SRC_PATH"/*) err "本机源码路径不能包含 KernelForge 工作目录：$SRC_PATH" ;;
+        esac
+    fi
+
+    if [ "$MANAGER" = "official" ]; then
+        MANAGER_LABEL="$MANAGER_OFFICIAL_LABEL"
+    else
+        MANAGER_LABEL="$MANAGER_SUKISU_LABEL"
+    fi
+
+    acquire_lock
+    check_env_installed
+
+    _ts="$(date +%Y%m%d-%H%M%S)"
+    BUILD_ID="$_ts-$MANAGER"
+    _n=2
+    while [ -e "$HOST_DIR/out/$BUILD_ID" ] || [ -e "$HOST_DIR/work/$BUILD_ID" ]; do
+        BUILD_ID="$_ts-$MANAGER-$_n"
+        _n=$((_n + 1))
+    done
+    OUT_DIR="$HOST_DIR/out/$BUILD_ID"
+    WORK_ID_DIR="$HOST_DIR/work/$BUILD_ID"
+    mkdir -p "$OUT_DIR" "$WORK_ID_DIR" || err "无法创建构建目录（磁盘空间不足？）"
+    LOG="$OUT_DIR/build.log"
+    : > "$LOG" 2>/dev/null || true
+    START_SEC="$(date +%s)"
+    log "[kf] KernelForge 构建开始"
+    log "[kf] 构建 ID: $BUILD_ID"
+    log "[kf] 管理器: $MANAGER；源码: $SOURCE；并发: $JOBS"
+    log "[kf] 模板: 当前 boot_a（只读，不写入任何分区）"
+
+    if [ "$SOURCE" = "local" ]; then
+        log "[kf] 复制本机源码到临时工作区：$SRC_PATH"
+        mkdir -p "$WORK_ID_DIR/src" || err "无法创建本机源码副本目录"
+        if ! cp -a "$SRC_PATH/." "$WORK_ID_DIR/src/"; then
+            err "复制本机源码失败（空间不足或文件不可读）"
+        fi
+    fi
+
+    stage_marker prepare
+    FIFO="$WORK_ID_DIR/stream.fifo"
+    rm -f "$FIFO" 2>/dev/null || true
+    mkfifo "$FIFO" || err "无法创建输出管道"
+    if [ "$SOURCE" = "git" ]; then
+        sh "$BIN_DIR/kf-chroot.sh" /bin/bash /kf/bin/kf-inner build \
+            --manager "$MANAGER" --source "$SOURCE" --build-id "$BUILD_ID" --jobs "$JOBS" \
+            --repo "$REPO" --ref "$REF" > "$FIFO" 2>&1 &
+    else
+        sh "$BIN_DIR/kf-chroot.sh" /bin/bash /kf/bin/kf-inner build \
+            --manager "$MANAGER" --source "$SOURCE" --build-id "$BUILD_ID" --jobs "$JOBS" \
+            > "$FIFO" 2>&1 &
+    fi
+    _child=$!
+    tee -a "$LOG" < "$FIFO" &
+    _teepid=$!
+    wait "$_child"; _rc=$?
+    wait "$_teepid" 2>/dev/null || true
+    rm -f "$FIFO" 2>/dev/null || true
+    FIFO=""
+    if [ "$_rc" -ne 0 ]; then
+        if grep -q '^KF_ERROR=' "$LOG" 2>/dev/null; then
+            log "[kf] 构建失败（退出码 $_rc）。日志：$LOG"
+        else
+            err "构建失败（退出码 $_rc）。日志：$LOG"
+        fi
+        exit 1
+    fi
+
+    ART="$WORK_ID_DIR/artifacts"
+    if [ ! -f "$ART/Image.gz" ]; then
+        err "编译完成但未找到 Image.gz（$ART/Image.gz）"
+    fi
+
+    # ------------------------------------------------------------- package
+    stage_marker package
+    PACK="$WORK_ID_DIR/pack"
+    rm -rf "$PACK" 2>/dev/null || true
+    mkdir -p "$PACK" || err "无法创建打包目录"
+    cd "$PACK" || err "无法进入打包目录"
+    MAGISK="$HOST_DIR/tools/magiskboot"
+    if [ ! -x "$MAGISK" ]; then
+        chmod 755 "$MAGISK" 2>/dev/null || true
+    fi
+    [ -x "$MAGISK" ] || err "找不到可执行的 magiskboot（$MAGISK）"
+    [ -r "$BOOT_TEMPLATE" ] || err "无法读取 boot 模板：$BOOT_TEMPLATE"
+    log "[kf] 使用只读 boot 模板：$BOOT_TEMPLATE"
+    log "[kf] magiskboot 解包 boot 模板"
+    if ! "$MAGISK" unpack -n -h "$BOOT_TEMPLATE" > "$PACK/unpack.log" 2>&1; then
+        cat "$PACK/unpack.log" >> "$LOG" 2>/dev/null || true
+        err "magiskboot 解包 boot 模板失败"
+    fi
+    [ -f "$PACK/kernel" ] || err "boot 模板解包后缺少 kernel"
+    _magic="$(dd if="$PACK/kernel" bs=2 count=1 2>/dev/null | base64 2>/dev/null | tr -d '\r\n')"
+    if [ "$_magic" = "H4s=" ]; then
+        KERNEL_FMT="gzip"
+        cp -f "$ART/Image.gz" "$PACK/kernel" || err "替换 boot 内核失败"
+        KERNEL_SHA="$(sha256sum "$ART/Image.gz" | awk '{print $1}')"
+        KERNEL_LABEL="Image.gz"
+    else
+        [ -f "$ART/Image" ] || err "当前 boot 模板的 kernel 不是 gzip，且编译未生成未压缩 Image，无法打包"
+        KERNEL_FMT="raw"
+        cp -f "$ART/Image" "$PACK/kernel" || err "替换 boot 内核失败"
+        KERNEL_SHA="$(sha256sum "$ART/Image" | awk '{print $1}')"
+        KERNEL_LABEL="Image"
+    fi
+    log "[kf] 替换 kernel 为 $KERNEL_LABEL（$KERNEL_FMT），SHA-256 $KERNEL_SHA"
+    log "[kf] 沿用模板的 ramdisk / header / dtb，重新打包 boot.img"
+    if ! "$MAGISK" repack -n "$BOOT_TEMPLATE" "$PACK/boot.img" > "$PACK/repack.log" 2>&1; then
+        cat "$PACK/repack.log" >> "$LOG" 2>/dev/null || true
+        err "magiskboot 打包 boot.img 失败"
+    fi
+    [ -s "$PACK/boot.img" ] || err "打包未生成 boot.img"
+    _tsize="$(stat -c %s "$BOOT_TEMPLATE" 2>/dev/null || echo 0)"
+    _bsize="$(stat -c %s "$PACK/boot.img" 2>/dev/null || echo 0)"
+    if [ "$_tsize" != "$_bsize" ]; then
+        err "打包后 boot.img 大小（$_bsize）与模板（$_tsize）不一致"
+    fi
+
+    log "[kf] 回读校验打包结果（boot.img 再解包比对）"
+    VERIFY="$WORK_ID_DIR/verify"
+    rm -rf "$VERIFY" 2>/dev/null || true
+    mkdir -p "$VERIFY" || err "无法创建校验目录"
+    cd "$VERIFY" || err "无法进入校验目录"
+    if ! "$MAGISK" unpack -n -h "$PACK/boot.img" > "$VERIFY/verify.log" 2>&1; then
+        cat "$VERIFY/verify.log" >> "$LOG" 2>/dev/null || true
+        err "回读校验：magiskboot 无法解包新 boot.img"
+    fi
+    for _part in header ramdisk.cpio dtb kernel_dtb second recovery_dtbo; do
+        if [ -f "$PACK/$_part" ] || [ -f "$VERIFY/$_part" ]; then
+            if [ ! -f "$PACK/$_part" ] || [ ! -f "$VERIFY/$_part" ]; then
+                err "回读校验：组件 $_part 在模板/新镜像中不一致存在"
+            fi
+            _h1="$(sha256sum "$PACK/$_part" | awk '{print $1}')"
+            _h2="$(sha256sum "$VERIFY/$_part" | awk '{print $1}')"
+            if [ "$_h1" != "$_h2" ]; then
+                err "回读校验：组件 $_part 校验不通过"
+            fi
+        fi
+    done
+    [ -f "$VERIFY/kernel" ] || err "回读校验：新镜像缺少 kernel"
+    _hver="$(sha256sum "$VERIFY/kernel" | awk '{print $1}')"
+    if [ "$_hver" != "$KERNEL_SHA" ]; then
+        err "回读校验：新 boot.img 中的 kernel 与编译产物不一致"
+    fi
+    log "[kf] 回读校验通过：header/ramdisk/dtb 与模板一致，kernel 与 $KERNEL_LABEL 一致"
+
+    # ------------------------------------------------------------- export
+    log "[kf] 写出构建产物"
+    cp -f "$PACK/boot.img" "$OUT_DIR/boot.img" || err "写出 boot.img 失败"
+    cp -f "$ART/Image.gz" "$OUT_DIR/Image.gz" || err "写出 Image.gz 失败"
+    copy_optional "$ART/Image.gz-dtb" "$OUT_DIR/Image.gz-dtb"
+    copy_optional "$ART/Image" "$OUT_DIR/Image"
+    copy_optional "$ART/config" "$OUT_DIR/config"
+    BOOT_SHA="$(sha256sum "$OUT_DIR/boot.img" | awk '{print $1}')"
+    IMAGE_SHA="$(sha256sum "$OUT_DIR/Image.gz" | awk '{print $1}')"
+    if [ -f "$OUT_DIR/Image.gz-dtb" ]; then
+        if ! ( CDPATH= cd -- "$OUT_DIR" && sha256sum boot.img Image.gz Image.gz-dtb config > SHA256SUMS ); then
+            err "生成 SHA256SUMS 失败"
+        fi
+    else
+        if ! ( CDPATH= cd -- "$OUT_DIR" && sha256sum boot.img Image.gz config > SHA256SUMS ); then
+            err "生成 SHA256SUMS 失败"
+        fi
+    fi
+
+    _pub="$PUBLIC_DIR/$BUILD_ID"
+    mkdir -p "$_pub" || err "无法创建公开输出目录：$_pub"
+    cp -f "$OUT_DIR/boot.img" "$_pub/boot.img" || err "复制 boot.img 到公开目录失败"
+    cp -f "$OUT_DIR/Image.gz" "$_pub/Image.gz" || err "复制 Image.gz 到公开目录失败"
+    copy_optional "$OUT_DIR/Image.gz-dtb" "$_pub/Image.gz-dtb"
+    copy_optional "$OUT_DIR/config" "$_pub/config"
+    copy_optional "$OUT_DIR/SHA256SUMS" "$_pub/SHA256SUMS"
+    _pubsha="$(sha256sum "$_pub/boot.img" | awk '{print $1}')"
+    if [ "$_pubsha" != "$BOOT_SHA" ]; then
+        err "公开目录里的 boot.img 校验值与构建产物不一致"
+    fi
+
+    _end="$(date +%s)"
+    DURATION_MS=$(( (_end - START_SEC) * 1000 ))
+    BUILT_AT="$(date '+%Y-%m-%d %H:%M:%S')"
+    _e_boot="$(json_escape "$_pub/boot.img")"
+    _e_image="$(json_escape "$_pub/Image.gz")"
+    _e_manager="$(json_escape "$MANAGER")"
+    _e_label="$(json_escape "$MANAGER_LABEL")"
+    _e_source="$(json_escape "$SOURCE")"
+    _e_out="$(json_escape "$OUT_DIR")"
+    _e_built="$(json_escape "$BUILT_AT")"
+    RESULT="$(printf '{"boot":"%s","image":"%s","sha256":"%s","image_sha256":"%s","manager":"%s","manager_label":"%s","source":"%s","out_dir":"%s","built_at":"%s","duration_ms":%s,"boot_size":%s}' \
+        "$_e_boot" "$_e_image" "$BOOT_SHA" "$IMAGE_SHA" "$_e_manager" "$_e_label" "$_e_source" "$_e_out" "$_e_built" "$DURATION_MS" "$_bsize")"
+
+    if ! printf '%s\n' "$RESULT" > "$HOST_DIR/out/latest.json.tmp"; then
+        err "写入 latest.json 失败"
+    fi
+    mv -f "$HOST_DIR/out/latest.json.tmp" "$HOST_DIR/out/latest.json" || err "更新 latest.json 失败"
+    if ! printf '%s\n' "$RESULT" > "$OUT_DIR/latest.json"; then
+        err "写入输出目录 latest.json 失败"
+    fi
+
+    stage_marker done
+    log "[kf] 构建完成，用时 ${DURATION_MS} ms"
+    log "[kf] boot.img: $_pub/boot.img"
+    log "[kf] boot.img SHA-256: $BOOT_SHA"
+    log "[kf] Image.gz: $_pub/Image.gz"
+    log "[kf] Image.gz SHA-256: $IMAGE_SHA"
+    log "[kf] 仅生成文件，未写入任何分区；刷写由你自行完成"
+    printf 'KF_RESULT=%s\n' "$RESULT" >> "$LOG" 2>/dev/null || true
+    copy_optional "$LOG" "$_pub/build.log"
+    copy_optional "$OUT_DIR/SHA256SUMS" "$_pub/SHA256SUMS"
+    _pubsha2="$(sha256sum "$_pub/boot.img" | awk '{print $1}')"
+    if [ "$_pubsha2" != "$BOOT_SHA" ]; then
+        err "完成前 boot.img 校验值发生变化"
+    fi
+    printf 'KF_RESULT=%s\n' "$RESULT"
+    exit 0
+}
+
+usage() {
+    printf 'KernelForge 后端（只构建，不刷写）\n'
+    printf '  kf status [--json]\n'
+    printf '  kf env-install <环境包.tar.gz 绝对路径>\n'
+    printf '  kf build --manager official|sukisu --source builtin|git|local \\\n'
+    printf '           [--repo URL --ref REF | --path /abs/source] --jobs 1|2\n'
+}
+
+case "${1:-}" in
+    status)
+        shift
+        status_cmd "$@"
+        ;;
+    env-install)
+        shift
+        env_install_cmd "$@"
+        ;;
+    build)
+        shift
+        build_cmd "$@"
+        ;;
+    help|--help|-h)
+        usage
+        ;;
+    "")
+        usage
+        exit 2
+        ;;
+    *)
+        printf 'KF_ERROR=未知命令：%s（只支持 status / env-install / build；本工具不提供刷写功能）\n' "$1"
+        exit 2
+        ;;
+esac

@@ -1,0 +1,370 @@
+#!/bin/bash
+# KernelForge inner builder. Runs INSIDE the env-v1 Ubuntu chroot as root.
+# It only prepares sources, applies manager patches, configures and compiles.
+# It NEVER touches a block device / boot partition, and it has no flash code.
+#
+# Called by the Android-side `kf`:
+#   /bin/bash /kf/bin/kf-inner build --manager M --source S --build-id ID \
+#       --jobs N [--repo URL --ref REF]
+set -euo pipefail
+
+HOST=/kf
+# shellcheck disable=SC1091
+. "$HOST/config.env"
+
+say() { printf '%s\n' "$*"; }
+stage() { printf 'KF_STAGE=%s\n' "$1"; }
+FAILED=0
+die() { FAILED=1; printf 'KF_ERROR=%s\n' "$*"; exit 1; }
+on_exit() {
+    local rc=$?
+    if [ "$rc" -ne 0 ] && [ "$FAILED" = 0 ]; then
+        printf 'KF_ERROR=构建内部步骤失败（退出码 %s），详见上方日志\n' "$rc"
+    fi
+}
+trap on_exit EXIT
+
+cmd="${1:-}"
+[ "$cmd" = "build" ] || die "kf-inner 仅支持 build"
+shift
+
+MANAGER=""; SOURCE=""; BUILD_ID=""; JOBS="1"; REPO=""; REF=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --manager|--source|--build-id|--jobs|--repo|--ref)
+            [ "$#" -ge 2 ] || die "参数 $1 缺少值"
+            case "$1" in
+                --manager) MANAGER="$2" ;;
+                --source) SOURCE="$2" ;;
+                --build-id) BUILD_ID="$2" ;;
+                --jobs) JOBS="$2" ;;
+                --repo) REPO="$2" ;;
+                --ref) REF="$2" ;;
+            esac
+            shift 2
+            ;;
+        *) die "kf-inner 未知参数: $1" ;;
+    esac
+done
+
+case "$MANAGER" in official|sukisu) ;; *) die "不支持的 manager: ${MANAGER:-（空）}" ;; esac
+case "$SOURCE" in builtin|git|local) ;; *) die "不支持的 source: ${SOURCE:-（空）}" ;; esac
+case "$JOBS" in 1|2) ;; *) die "并发数只允许 1 或 2（当前: ${JOBS:-（空）}）" ;; esac
+printf '%s' "$BUILD_ID" | grep -qE '^[A-Za-z0-9._-]+$' || die "非法 build id"
+[ -n "$BUILD_ID" ] || die "缺少 build id"
+[ "$SOURCE" != "git" ] || { [ -n "$REPO" ] && [ -n "$REF" ] || die "git 源缺少 --repo/--ref"; }
+
+[ "$(id -u)" = "0" ] || die "编译需要 root（chroot 内）"
+[ -x /opt/kf-toolchain/bin/clang ] || die "找不到编译工具链 /opt/kf-toolchain/bin/clang"
+
+TOOLCHAIN=/opt/kf-toolchain/bin
+export ARCH=arm64
+export SUBARCH=arm64
+export LC_ALL=C
+export PATH="$TOOLCHAIN:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export CC=clang
+export CLANG_TRIPLE=aarch64-linux-gnu-
+export CROSS_COMPILE="$TOOLCHAIN/aarch64-linux-gnu-"
+export CROSS_COMPILE_ARM32="$TOOLCHAIN/arm-linux-gnueabi-"
+export LD=ld.lld
+export STRIP=llvm-strip
+export AS=llvm-as
+export AR=llvm-ar
+export NM=llvm-nm
+export OBJCOPY=llvm-objcopy
+export OBJDUMP=llvm-objdump
+export KBUILD_BUILD_USER=KernelForge
+export KBUILD_BUILD_HOST=kernelforge
+export GIT_TERMINAL_PROMPT=0
+
+CLANG_LINE="$("$TOOLCHAIN/clang" --version | head -n 1)"
+say "[kf] KernelForge 后端编译任务"
+say "[kf] manager=$MANAGER  source=$SOURCE  jobs=$JOBS  build=$BUILD_ID"
+say "[kf] clang: $CLANG_LINE"
+
+WORK="$HOST/work/$BUILD_ID"
+OUT="$WORK/out"
+SRC=""
+mkdir -p "$HOST/downloads" "$WORK"
+
+# ------------------------------------------------------------------ prepare
+stage prepare
+
+fetch_builtin_source() {
+    local final="$HOST/downloads/$SOURCE_ARCHIVE"
+    local part="$final.part"
+    local got=""
+    if [ -f "$final" ]; then
+        got="$(sha256sum "$final" | awk '{print $1}')"
+        if [ "$got" = "$SOURCE_SHA256" ]; then
+            say "[kf] 使用已缓存的内核源码包：$SOURCE_ARCHIVE（SHA-256 校验通过）"
+            return 0
+        fi
+        say "[kf] 缓存源码包校验不通过，重新下载"
+        rm -f "$final"
+    fi
+
+    local attempt=1
+    while [ "$attempt" -le 3 ]; do
+        if [ -f "$part" ] && [ "$(stat -c %s "$part" 2>/dev/null || echo 0)" -ge "$SOURCE_SIZE" ]; then
+            rm -f "$part"
+        fi
+        local cur
+        cur="$(stat -c %s "$part" 2>/dev/null || echo 0)"
+        say "[kf] 正在下载内核源码（第 $attempt/3 次，已缓存 $cur / $SOURCE_SIZE 字节）"
+        say "[kf] $SOURCE_URL"
+        curl -fL --silent --show-error --retry 5 --retry-delay 2 -C - -o "$part" "$SOURCE_URL" &
+        local cpid=$!
+        local last=-1
+        while kill -0 "$cpid" 2>/dev/null; do
+            sleep 5
+            local sz
+            sz="$(stat -c %s "$part" 2>/dev/null || echo 0)"
+            if [ "$sz" != "$last" ]; then
+                say "[kf] 源码下载 $((sz / 1048576)) / $((SOURCE_SIZE / 1048576)) MB"
+                last="$sz"
+            fi
+        done
+        local rc=0
+        if wait "$cpid"; then rc=0; else rc=$?; fi
+        if [ -f "$part" ]; then
+            got="$(sha256sum "$part" | awk '{print $1}')"
+            if [ "$got" = "$SOURCE_SHA256" ]; then
+                mv -f "$part" "$final"
+                say "[kf] 源码下载完成，SHA-256 校验通过：$got"
+                return 0
+            fi
+        fi
+        say "[kf] 源码下载未完成/校验失败（curl 退出码 $rc，尝试 $attempt）"
+        attempt=$((attempt + 1))
+        sleep 3
+    done
+    die "下载内核源码失败：网络异常或 GitHub 无法访问，请检查网络后重试"
+}
+
+if [ "$SOURCE" = "builtin" ]; then
+    fetch_builtin_source
+    say "[kf] 解压内置 Chopin 源码（约 1.2 GB，需要一点时间）..."
+    rm -rf "$WORK/src"
+    mkdir -p "$WORK/src"
+    if ! tar -xzf "$HOST/downloads/$SOURCE_ARCHIVE" -C "$WORK/src" --numeric-owner; then
+        die "解压内核源码失败（空间不足或包损坏）"
+    fi
+    SRC="$WORK/src/$SOURCE_TOP"
+    if [ ! -d "$SRC" ]; then
+        for d in "$WORK/src"/*; do
+            if [ -d "$d" ] && [ -f "$d/arch/arm64/configs/chopin_user_defconfig" ]; then SRC="$d"; break; fi
+        done
+    fi
+    [ -d "$SRC" ] || die "源码包解压后找不到源码目录"
+    printf '%s\n' "$SOURCE_COMMIT" > "$WORK/source.commit"
+elif [ "$SOURCE" = "git" ]; then
+    case "$REPO" in
+        http://*|https://*) ;;
+        *) die "git 仓库地址必须以 http:// 或 https:// 开头" ;;
+    esac
+    case "$REF" in
+        -*|"") die "非法 git ref" ;;
+    esac
+    say "[kf] 正在克隆自定义内核源码：$REPO @ $REF"
+    rm -rf "$WORK/src"
+    mkdir -p "$WORK/src"
+    if git clone --depth 1 --branch "$REF" "$REPO" "$WORK/src"; then
+        :
+    else
+        say "[kf] 浅克隆指定 ref 失败，尝试完整克隆后检出（可能较慢）..."
+        rm -rf "$WORK/src"
+        if ! git clone --no-checkout "$REPO" "$WORK/src"; then
+            die "拉取自定义 Git 源码失败，请检查仓库地址/网络"
+        fi
+        if ! git -C "$WORK/src" checkout "$REF"; then
+            die "自定义 Git 源码检出 ref 失败：$REF"
+        fi
+    fi
+    SRC="$WORK/src"
+    git -C "$SRC" rev-parse HEAD > "$WORK/source.commit" 2>/dev/null || : > "$WORK/source.commit"
+else
+    # local: the outer `kf` has copied the tree into /kf/work/<id>/src
+    SRC="$WORK/src"
+    [ -d "$SRC" ] || die "本机源码目录未被复制到构建工作区"
+    if [ -d "$SRC/.git" ]; then
+        git -C "$SRC" rev-parse HEAD > "$WORK/source.commit" 2>/dev/null || : > "$WORK/source.commit"
+    else
+        : > "$WORK/source.commit"
+    fi
+    say "[kf] 使用本机源码副本：$SRC"
+fi
+
+[ -f "$SRC/Makefile" ] || die "源码目录缺少 Makefile，不是可编译的内核树"
+[ -f "$SRC/arch/arm64/configs/chopin_user_defconfig" ] || die "该源码不含 Chopin 的 chopin_user_defconfig，当前仅支持 Chopin 4.14 内核源"
+SRC_COMMIT="$(cat "$WORK/source.commit" 2>/dev/null || true)"
+say "[kf] 源码目录: $SRC"
+say "[kf] 源码 commit: ${SRC_COMMIT:-unknown}"
+
+# -------------------------------------------------------------------- patch
+stage patch
+cd "$SRC"
+
+if [ "$MANAGER" = "official" ]; then
+    say "[kf] 集成官方 KernelSU $OFFICIAL_KSU_VERSION（内置内核源码，kprobes 模式）"
+    if [ -e drivers/kernelsu ]; then
+        die "源码树已包含 drivers/kernelsu（不是干净的 Chopin 源码），无法重复集成"
+    fi
+    if grep -qF 'drivers/kernelsu/Kconfig' drivers/Kconfig; then
+        die "drivers/Kconfig 已接入 kernelsu，源码不是干净基线"
+    fi
+    if ! cp -a "$HOST/patches/official/kernelsu" drivers/kernelsu; then
+        die "复制 KernelSU 内核源码失败"
+    fi
+    if grep -qF 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile; then
+        die "drivers/Makefile 已包含 kernelsu 规则"
+    fi
+    printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+    [ "$(tail -n 1 drivers/Kconfig)" = "endmenu" ] || die "drivers/Kconfig 末尾不是 endmenu，无法安全插入 KSU Kconfig"
+    sed -i '$i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+    [ -f drivers/kernelsu/Kconfig ] || die "KernelSU Kconfig 未就绪"
+    [ -f drivers/kernelsu/Makefile ] || die "KernelSU Makefile 未就绪"
+    grep -qF 'KSU_VERSION := 11872' drivers/kernelsu/Makefile || die "KernelSU 版本未固定为 11872"
+    grep -qF 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || die "drivers/Kconfig 接入失败"
+    grep -qF 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile || die "drivers/Makefile 接入失败"
+else
+    P="$HOST/patches/sukisu"
+    say "[kf] 应用 SukiSU Nova builtin-new + SUSFS + inline hooks 补丁"
+    if [ -e drivers/kernelsu ]; then
+        die "源码树已包含 drivers/kernelsu（不是干净的 Chopin 源码），无法重复打补丁"
+    fi
+    apply_patch() {
+        local p="$1"
+        [ -f "$p" ] || die "缺少补丁文件：$p"
+        say "[kf] 检查补丁 $(basename "$p")"
+        if ! git apply --check --whitespace=nowarn "$p"; then
+            die "补丁无法应用：$(basename "$p")（源码基线可能不是 pinned Chopin 4.14）"
+        fi
+        say "[kf] 应用补丁 $(basename "$p")"
+        if ! git apply --whitespace=nowarn "$p"; then
+            die "补丁应用失败：$(basename "$p")"
+        fi
+    }
+    HX=drivers/input/touchscreen/hxchipset/Kconfig
+    if [ -f "$HX" ] && grep -q '^+' "$HX"; then
+        apply_patch "$P/00_fix_hxchipset_kconfig.patch"
+    else
+        say "[kf] hxchipset/Kconfig 无需修复，跳过 00 补丁"
+    fi
+    apply_patch "$P/01_sukisu_nova_builtin_new_5a3ec414.patch"
+    apply_patch "$P/02_03_susfs_plus_inline_hooks_chopin.patch"
+    [ -f drivers/kernelsu/Kconfig ] || die "SukiSU KSU 目录未生成"
+    grep -qF 'source "drivers/kernelsu/Kconfig"' drivers/Kconfig || die "drivers/Kconfig 未接入 SukiSU"
+    grep -qF 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile || die "drivers/Makefile 未接入 SukiSU"
+    [ -f fs/susfs.c ] || die "SUSFS 未应用（fs/susfs.c 缺失）"
+    grep -qF 'ksu_handle_execveat_sucompat' fs/exec.c || die "inline hook 未应用到 fs/exec.c"
+    grep -qF 'ksu_handle_faccessat' fs/open.c || die "inline hook 未应用到 fs/open.c"
+    grep -qF 'ksu_handle_vfs_fstat' fs/stat.c || die "inline hook 未应用到 fs/stat.c"
+    grep -qF 'ksu_handle_setresuid' kernel/sys.c || die "inline hook 未应用到 kernel/sys.c"
+    if grep -q '^+' drivers/input/touchscreen/hxchipset/Kconfig; then
+        die "hxchipset/Kconfig 仍有前导 '+'，构建将会失败"
+    fi
+    say "[kf] SukiSU/SUSFS 补丁已应用并通过基础检查"
+fi
+
+# ------------------------------------------------------ common stock fixes
+# Environment adaptations shared by the official KernelSU and SukiSU paths.
+# They are independent of the manager patches and target stock Chopin files.
+# Patches are applied only when they are not already present.
+if [ -d "$HOST/patches/common" ]; then
+    for _cp in "$HOST/patches/common"/*.patch; do
+        [ -f "$_cp" ] || continue
+        say "[kf] 应用环境适配补丁 $(basename "$_cp")"
+        if git apply --check --whitespace=nowarn "$_cp" 2>/dev/null; then
+            if ! git apply --whitespace=nowarn "$_cp"; then
+                die "环境适配补丁应用失败：$(basename "$_cp")"
+            fi
+        elif git apply --reverse --check --whitespace=nowarn "$_cp" 2>/dev/null; then
+            say "[kf] 环境适配补丁已存在，跳过 $(basename "$_cp")"
+        else
+            die "环境适配补丁无法应用：$(basename "$_cp")（源码基线不匹配）"
+        fi
+    done
+    if [ -f kernel/gen_kheaders.sh ]; then
+        grep -qE '^cpio=.*(\$\{KBUILD_CPIO:-|/usr/bin/cpio)' kernel/gen_kheaders.sh || die "gen_kheaders.sh 的 cpio 适配未生效"
+    fi
+fi
+
+# ------------------------------------------------------------------- config
+say "[kf] 生成 .config（chopin_user_defconfig + 管理器配置片段）"
+rm -rf "$OUT"
+if ! make O="$OUT" ARCH=arm64 chopin_user_defconfig; then
+    die "生成 chopin_user_defconfig 失败"
+fi
+if [ "$MANAGER" = "official" ]; then
+    FRAG="$HOST/patches/official/ksu.config"
+else
+    FRAG="$HOST/patches/sukisu/ksu.config"
+fi
+if ! bash scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$FRAG"; then
+    die "合并管理器配置片段失败"
+fi
+if ! make O="$OUT" ARCH=arm64 olddefconfig; then
+    die "olddefconfig 失败"
+fi
+[ -f "$OUT/.config" ] || die "未生成 .config"
+if [ "$MANAGER" = "official" ]; then
+    CFG="$OUT/.config"
+    for sym in CONFIG_KSU CONFIG_KPROBES CONFIG_MODULES CONFIG_KALLSYMS CONFIG_OVERLAY_FS CONFIG_SECURITY_SELINUX; do
+        if ! grep -qE "^${sym}=y$" "$CFG"; then
+            die "官方 KernelSU 所需配置未生效：${sym}=y"
+        fi
+    done
+    if ! grep -qE '^CONFIG_KPROBE_EVENTS=y$' "$CFG"; then
+        say "[kf] 提示：CONFIG_KPROBE_EVENTS 未生效（KSU 仅依赖 CONFIG_KPROBES，可继续）"
+    fi
+    if grep -qE '^CONFIG_KSU_DEBUG=y$' "$CFG"; then
+        die "CONFIG_KSU_DEBUG 不应开启"
+    fi
+    say "[kf] 官方 KernelSU 配置检查通过（KSU/KPROBES/OVERLAY_FS/KALLSYMS/SELINUX）"
+else
+    if ! bash "$HOST/patches/sukisu/verify_chopin_config.sh" "$OUT/.config"; then
+        die "SukiSU/SUSFS 配置校验失败"
+    fi
+fi
+cp -f "$OUT/.config" "$WORK/final.config"
+
+# -------------------------------------------------------------------- build
+stage build
+say "[kf] 开始编译内核（-j$JOBS，Chopin 官方默认构建目标）；这通常需要 20–60 分钟，请保持充电/不要杀进程"
+BUILD_START="$(date +%s)"
+if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y; then
+    die "内核编译失败（详见上方编译日志）"
+fi
+BUILD_END="$(date +%s)"
+say "[kf] 编译命令结束，用时 $((BUILD_END - BUILD_START)) 秒"
+
+IMG_GZ="$OUT/arch/arm64/boot/Image.gz"
+IMG_DTB="$OUT/arch/arm64/boot/Image.gz-dtb"
+IMG="$OUT/arch/arm64/boot/Image"
+if [ ! -f "$IMG_GZ" ]; then
+    say "[kf] 默认目标未留下 Image.gz，补生成 Image.gz ..."
+    if ! make O="$OUT" ARCH=arm64 -j"$JOBS" CONFIG_NO_ERROR_ON_MISMATCH=y Image.gz; then
+        die "生成 Image.gz 失败"
+    fi
+fi
+
+# -------------------------------------------------------------------- image
+stage image
+[ -f "$IMG_GZ" ] || die "编译完成但找不到 $IMG_GZ"
+gzip -t "$IMG_GZ" 2>/dev/null || die "Image.gz 不是有效的 gzip 文件"
+ART="$WORK/artifacts"
+rm -rf "$ART"
+mkdir -p "$ART"
+cp -f "$IMG_GZ" "$ART/Image.gz"
+[ -f "$IMG_DTB" ] && cp -f "$IMG_DTB" "$ART/Image.gz-dtb"
+[ -f "$IMG" ] && cp -f "$IMG" "$ART/Image"
+cp -f "$WORK/final.config" "$ART/config"
+GZ_SHA="$(sha256sum "$ART/Image.gz" | awk '{print $1}')"
+GZ_SIZE="$(stat -c %s "$ART/Image.gz")"
+say "[kf] Image.gz 已生成：$GZ_SIZE 字节，SHA-256 $GZ_SHA"
+if [ -f "$ART/Image.gz-dtb" ]; then
+    say "[kf] 同时保留 Image.gz-dtb（仅存档；boot 打包使用 Image.gz + 原 boot 的 dtb）"
+fi
+say "[kf] 内核编译完成（内层任务结束）"
+exit 0

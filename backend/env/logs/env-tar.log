@@ -1,0 +1,6 @@
+== tar start 2026-12-25T10:41:39Z ==
+tar_rc=0
+-rw-r--r-- 1 root root 220750537 2026-12-25 18:43 /data/local/tmp/kf-tar-out/kernelforge-env-arm64.tar.gz
+-rw-r--r-- 1 root root 220750537 2026-12-25 18:43 /data/local/tmp/kernelforge-env-arm64.tar.gz
+937d90649bd947cfa499b7a37e088e5c0402b0b2b1274bd8d4d9c65107e31f35  /data/local/tmp/kernelforge-env-arm64.tar.gz
+== tar end 2026-12-25T10:43:37Z ==

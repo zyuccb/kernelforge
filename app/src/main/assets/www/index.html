@@ -151,7 +151,7 @@
           <button class="btn btn-primary" id="rec-bench" type="button" data-act="rec-bench">进入工作台（不释放后端）</button>
           <button class="btn btn-ghost" type="button" data-act="rec-reboot">重新释放后端并继续</button>
         </div>
-        <p class="hint" id="rec-caution">若上次是编译或刷写任务，请先在「检查后端状态」中确认没有仍在运行的构建；确认任务已停止后再重新释放后端。</p>
+        <p class="hint" id="rec-caution">若上次是编译或环境安装任务，请先在「检查后端状态」中确认没有仍在运行的后台进程；确认任务已停止后再重新释放后端。</p>
 
         <details class="diag" id="rec-diag-box">
           <summary class="mono">诊断输出</summary>
@@ -197,7 +197,7 @@
             <span class="hero-rev mono">REV 1.0.0</span>
           </div>
           <h1 class="hero-title">下一个内核，<br>在这台手机上<span class="mark">锻成</span>。</h1>
-          <p class="hero-sub">不借电脑，不借云端。选好管理器与内核源，本机编译、打包，确认之后才写入 <span class="mono">boot_a</span>。</p>
+          <p class="hero-sub">不借电脑，不借云端。选好管理器与内核源，本机编译、打包，只生成 boot.img / Image.gz 与 SHA-256；刷写由你自行完成。</p>
         </div>
 
         <div class="nameplate" aria-label="设备铭牌">
@@ -210,8 +210,7 @@
               <span><i class="mono">DEVICE</i><b class="mono" id="np-device">chopin</b></span>
               <span><i class="mono">ANDROID</i><b class="mono" id="np-android">13</b></span>
               <span><i class="mono">KERNEL</i><b class="mono" id="np-kernel">4.14.186</b></span>
-              <span><i class="mono">SLOT</i><b class="mono" id="np-slot">A</b></span>
-              <span class="wide"><i class="mono">BOOT_A</i><b class="mono" id="np-boota">/dev/block/sdc32</b></span>
+              <span class="wide"><i class="mono">SAFETY</i><b class="mono">只读构建 · 不写分区</b></span>
             </div>
           </div>
           <div class="np-stamp"><span class="stamp" id="np-stamp">READY</span></div>
@@ -339,7 +338,7 @@
 
         <div class="bench-foot">
           <button class="link-btn" type="button" data-act="open-manager">提前准备管理器 APK →</button>
-          <span class="mono bench-ver">KERNELFORGE 1.0.0 · 仅写 boot_a</span>
+          <span class="mono bench-ver">KERNELFORGE 1.0.0 · 只出产物，不写分区</span>
         </div>
       </div>
     </section>
@@ -402,7 +401,7 @@
         <div class="page-head">
           <div class="eyebrow">RESULT · <span id="result-origin">构建完成</span></div>
           <h2 class="page-title">内核已锻成。</h2>
-          <p class="page-sub" id="result-sub">boot.img 已生成并校验；此时尚未写入任何分区。</p>
+          <p class="page-sub" id="result-sub">boot.img 已生成并校验；本应用不执行刷写，未写入任何分区。</p>
         </div>
 
         <div class="cert" id="result-cert">
@@ -417,10 +416,19 @@
           <div class="artifacts" id="res-artifacts"></div>
         </div>
 
-        <div class="safety-strip" id="res-safety">下一步只写入 <span class="mono">boot_a</span>（<span class="mono">/dev/block/sdc32</span>）。刷写前会自动备份当前 boot_a 并记录 SHA-256；不会触碰 <span class="mono">boot_b</span>。</div>
+        <div class="safety-strip" id="res-safety">本应用只生成文件，不执行 dd，也不写入 boot / boot_a / boot_b 等任何分区。请自行备份当前 boot 镜像，再用 TWRP 或 fastboot 刷入。</div>
+
+        <section class="next-steps" id="res-next" aria-label="后续步骤">
+          <div class="eyebrow">NEXT / 刷入由你完成</div>
+          <ol>
+            <li><span class="next-num mono" aria-hidden="true">1</span><div class="next-body"><b>先备份当前 boot 镜像</b><p>本应用不做备份、不读写分区。请用 TWRP 备份当前 boot，或自行用 dd 读出现有 boot 分区并保存好。</p></div></li>
+            <li><span class="next-num mono" aria-hidden="true">2</span><div class="next-body"><b>自行刷入 boot.img</b><p>确认文件 SHA-256 与上方一致后，用 TWRP 安装镜像，或通过电脑 fastboot flash boot 刷入。本应用不提供刷写功能。</p></div></li>
+            <li><span class="next-num mono" aria-hidden="true">3</span><div class="next-body"><b>安装管理器并重启验证</b><p>刷入并重启后，安装对应管理器（官方 KernelSU 或 SukiSU），打开后确认 root 授权。</p></div></li>
+          </ol>
+        </section>
 
         <div class="btn-row">
-          <button class="btn btn-primary btn-wide" id="res-flash" type="button" data-act="open-flash">刷入 boot_a</button>
+          <button class="btn btn-primary btn-wide" id="res-copy" type="button" data-act="copy-result">复制构建信息</button>
           <button class="btn btn-ghost" id="res-logs" type="button" data-act="result-logs">查看编译日志</button>
         </div>
         <div class="btn-row">
@@ -431,41 +439,13 @@
       </div>
     </section>
 
-    <!-- ───────────── flash ───────────── -->
-    <section class="screen" id="scr-flash" data-screen="flash">
-      <div class="page">
-        <div class="page-head">
-          <div class="eyebrow">FLASH · BOOT_A</div>
-          <h2 class="page-title" id="flash-title">写入 boot_a</h2>
-          <p class="page-sub" id="flash-sub">正在备份并写入 boot_a，完成后会回读校验。请保持电量，不要关闭应用。</p>
-        </div>
-
-        <div class="flash-progress" id="flash-progress">
-          <div class="hazard-bar"></div>
-          <div class="flash-progress-row">
-            <span class="mono flash-phase" id="flash-phase">正在备份并写入 boot_a…</span>
-            <span class="clock-time mono flash-timer" id="flash-timer">00:00</span>
-          </div>
-          <p class="hint">请勿断电、勿强制重启、勿关闭应用。写入前会自动备份当前 boot_a；绝不触碰 boot_b。</p>
-        </div>
-
-        <div id="flash-success" hidden></div>
-        <div id="flash-error" hidden></div>
-
-        <div class="term-wrap" id="flash-log-wrap">
-          <div class="term-head"><span>FLASH LOG</span><span class="mono" id="flash-log-meta">0 行</span></div>
-          <div class="term" id="flash-log" tabindex="0" aria-label="刷写日志"></div>
-        </div>
-      </div>
-    </section>
-
     <!-- ───────────── manager ───────────── -->
     <section class="screen" id="scr-manager" data-screen="manager">
       <div class="page">
         <div class="page-head">
           <div class="eyebrow">MANAGER · OPTIONAL</div>
           <h2 class="page-title">管理器 APK</h2>
-          <p class="page-sub">刷机前后都可准备，不计入编译流程。刷入 boot_a 后需安装对应管理器，重启后才能确认 root。</p>
+          <p class="page-sub">编译前后都可准备，不计入编译流程。内核产物需由你自行用 TWRP / fastboot 刷入并重启后，才能配合对应管理器确认 root。</p>
         </div>
 
         <div class="mgr-card" data-mgr="official">
@@ -522,71 +502,12 @@
       <div class="cta-info">
         <span class="cta-kicker mono" id="cta-kicker">—</span>
         <span class="cta-state" id="cta-state">—</span>
+        <button class="cta-cancel" id="cta-cancel" type="button" data-act="cancel-auto" hidden>取消自动开始</button>
       </div>
       <button class="btn btn-primary cta-btn" id="cta-start" type="button" data-act="start-build">
         <span id="cta-label">开始编译</span>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg>
       </button>
-    </div>
-  </div>
-
-  <!-- ───────────── flash confirmation modal ───────────── -->
-  <div class="modal" id="flash-modal" hidden role="dialog" aria-modal="true" aria-labelledby="fm-title">
-    <div class="modal-panel">
-      <div class="hazard-bar"></div>
-      <div class="modal-in">
-        <div class="modal-top">
-          <span class="eyebrow">DESTRUCTIVE OPERATION / BOOT_A</span>
-          <button class="icon-btn" type="button" data-act="close-flash-modal" aria-label="取消刷写">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"><path d="M6 6l12 12M18 6L6 18"/></svg>
-          </button>
-        </div>
-        <h2 id="fm-title">刷入 boot_a</h2>
-        <p class="modal-sub">这会覆盖当前 boot_a。确认前，请逐项核对下面的信息。</p>
-
-        <div class="target-plate">
-          <div class="trow"><span class="k mono">设备</span><span class="v mono" id="fm-device">—</span></div>
-          <div class="trow"><span class="k mono">写入分区</span><span class="v mono">boot_a · /dev/block/sdc32</span></div>
-          <div class="trow"><span class="k mono">永不触碰</span><span class="v mono">boot_b · /dev/block/sdc56</span></div>
-          <div class="trow"><span class="k mono">刷前备份</span><span class="v">自动备份当前 boot_a 到公开目录 <span class="mono">backups/</span></span></div>
-          <div class="trow"><span class="k mono">待刷 boot.img</span><span class="v mono" id="fm-sha">—</span></div>
-        </div>
-
-        <label class="checkline">
-          <input type="checkbox" id="fm-c1">
-          <span>我确认只刷入 <b>boot_a</b>，绝不刷写 boot_b 或其他分区。</span>
-        </label>
-        <label class="checkline">
-          <input type="checkbox" id="fm-c2">
-          <span>我了解刷机风险：刷写过程中断电或强制重启可能无法开机；当前 boot_a 会先备份。</span>
-        </label>
-
-        <div class="field">
-          <label for="fm-type">请输入 <span class="mono">boot_a</span> 以确认</label>
-          <input id="fm-type" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="boot_a">
-        </div>
-
-        <div class="modal-actions">
-          <button class="btn btn-ghost" type="button" data-act="close-flash-modal">取消</button>
-          <button class="btn btn-danger" id="fm-confirm" type="button" data-act="confirm-flash" disabled>确认刷入 boot_a</button>
-        </div>
-        <p class="hint" id="fm-hint" aria-live="polite">请勾选两项并输入 boot_a。</p>
-      </div>
-    </div>
-  </div>
-
-  <!-- ───────────── reboot confirmation modal ───────────── -->
-  <div class="modal" id="reboot-modal" hidden role="dialog" aria-modal="true" aria-labelledby="rm-title">
-    <div class="modal-panel modal-panel-sm">
-      <div class="modal-in">
-        <div class="eyebrow">RESTART</div>
-        <h2 id="rm-title">重启设备？</h2>
-        <p class="modal-sub">重启后新内核生效。请确认已准备好对应管理器 APK；重启会中断当前应用进程。</p>
-        <div class="modal-actions">
-          <button class="btn btn-ghost" type="button" data-act="close-reboot-modal">取消</button>
-          <button class="btn btn-primary" type="button" data-act="confirm-reboot">确认重启</button>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -616,19 +537,8 @@
           </div>
           <p class="hint">重新执行自检会再次释放后端脚本（不会删除源码、out、日志与下载缓存）。有任务进行中时不可用。</p>
         </section>
-        <p class="hint">内核工坊只加载本地页面；所有联网下载都由原生桥完成。仅写入 boot_a，绝不触碰 boot_b。</p>
+        <p class="hint">内核工坊只加载本地页面；所有联网下载都由原生桥完成。只生成 boot.img / Image.gz，不执行刷写，也不写入任何分区。</p>
       </div>
-    </div>
-  </div>
-
-  <!-- ───────────── reboot overlay ───────────── -->
-  <div class="overlay" id="reboot-overlay" hidden role="status" aria-live="polite">
-    <div class="reboot-box">
-      <div class="spinner" aria-hidden="true"></div>
-      <div class="eyebrow">RESTARTING</div>
-      <h2 id="reboot-text">正在重启设备…</h2>
-      <p class="hint" id="reboot-hint">请等待手机重新启动；重启后新内核生效。</p>
-      <button class="btn btn-ghost btn-sm" id="reboot-close" type="button" data-act="close-reboot-overlay" hidden>关闭</button>
     </div>
   </div>
 

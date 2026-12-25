@@ -1,0 +1,12 @@
+== proto mount test 2026-12-25T10:57:44Z ==
+before: dev=64807 proc=64807 sys=64807 kf_sentinel=no
+after mount: dev=17 proc=4 sys=19 kf_sentinel=yes
+second env-mount call (idempotence):
+idempotent_ok
+chroot via kf-chroot.sh:
+uid=0 uname=4.14.186-build_QY-12.18
+Ubuntu clang version 13.0.1-2ubuntu2.2
+kf_bind_ok
+after umount: dev=64807 proc=64807 sys=64807 kf_sentinel=no
+marker: env-v1
+== done 2026-12-25T10:57:45Z ==

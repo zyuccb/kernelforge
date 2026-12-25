@@ -1,0 +1,20 @@
+== extract start 2026-12-25T10:43:51Z ==
+tar_extract_rc=0
+== files ==
+crw-rw-rw- 1 root root 1,   3 2026-12-25 18:35 /data/local/tmp/kf-env-test/rootfs/dev/null
+-rw-r--r-- 1 root root    152 2026-12-25 18:35 /data/local/tmp/kf-env-test/rootfs/etc/kf-env-version
+lrwxrwxrwx 1 root root     34 2026-12-25 18:28 /data/local/tmp/kf-env-test/rootfs/opt/kf-toolchain/bin/clang -> /usr/bin/clang-13
+character device 666 0:0 /data/local/tmp/kf-env-test/rootfs/dev/null
+regular file 644 0:0 /data/local/tmp/kf-env-test/rootfs/etc/kf-env-version
+symbolic link 777 0:0 /data/local/tmp/kf-env-test/rootfs/opt/kf-toolchain/bin/clang
+== mount+chroot test ==
+FRESH_ROOTFS_OK
+env-v1
+Ubuntu clang version 13.0.1-2ubuntu2.2
+Ubuntu LLD 13.0.1 (compatible with GNU linkers)
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.5) 11.4.0
+git version 2.34.1
+GNU Make 4.3
+/tmp/t.elf: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, not stripped
+FRESH_TEST_DONE
+== extract end 2026-12-25T10:43:57Z ==

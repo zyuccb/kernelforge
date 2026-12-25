@@ -1,0 +1,12 @@
+== fresh extracted rootfs sanity 2026-12-25T10:52:13Z ==
+uname: 4.14.186-build_QY-12.18
+uid: 0
+Ubuntu clang version 13.0.1-2ubuntu2.2
+CLANG_TARGET_TEST
+/tmp/t.elf: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, not stripped
+HOST_GCC_TEST
+host_gcc_run_ok
+KCONFIG_HOST_TOOL_TEST
+CONFIG_KF_TEST
+FRESH_SANITY_OK
+== done 2026-12-25T10:52:16Z ==
