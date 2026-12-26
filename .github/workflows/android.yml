@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional tag to publish a GitHub Release (e.g. v1.0.0). Leave empty to only build.'
+        description: 'Optional tag to publish a GitHub Release (e.g. v1.1.0). Leave empty to only build.'
         required: false
         default: ''
       publish_release:
@@ -170,8 +170,8 @@ jobs:
           "$AAPT2" dump badging "$DEBUG_APK" > /tmp/debug-badging.txt
           grep -E "^package: " /tmp/release-badging.txt
           grep -E "^package: " /tmp/debug-badging.txt
-          grep -q "package: name='com.zyuccb.kernelforge' versionCode='1' versionName='1.0.0'" /tmp/release-badging.txt
-          grep -q "package: name='com.zyuccb.kernelforge.debug' versionCode='1' versionName='1.0.0-debug'" /tmp/debug-badging.txt
+          grep -q "package: name='com.zyuccb.kernelforge' versionCode='2' versionName='1.1.0'" /tmp/release-badging.txt
+          grep -q "package: name='com.zyuccb.kernelforge.debug' versionCode='2' versionName='1.1.0-debug'" /tmp/debug-badging.txt
           grep -q "sdkVersion:'26'" /tmp/release-badging.txt
           grep -q "targetSdkVersion:'34'" /tmp/release-badging.txt
           grep -q "application-label:'内核工坊'" /tmp/release-badging.txt
@@ -179,18 +179,21 @@ jobs:
           # The WebView UI must be packaged, and so must the local bridge scripts
           # that the CI injected from backend/ (if any were present).
           unzip -l "$RELEASE_APK" > /tmp/release-unzip.txt
-          for f in assets/www/index.html assets/www/styles.css assets/www/app.js assets/www/config.js; do
+          for f in assets/www/index.html assets/www/styles.css assets/www/app.js assets/www/config.js assets/www/theme.js; do
             grep -q " ${f}$" /tmp/release-unzip.txt || { echo "missing asset: $f"; exit 1; }
           done
           RELEASE_BACKEND=$(grep -c 'assets/backend/' /tmp/release-unzip.txt || true)
+          for f in assets/backend/managers/registry.order assets/backend/managers/official/manager.env assets/backend/managers/sukisu/manager.env assets/backend/bin/kf; do
+            grep -q " ${f}$" /tmp/release-unzip.txt || { echo "missing backend asset: $f"; exit 1; }
+          done
           echo "release_backend_entries=${RELEASE_BACKEND}"
           echo "release_backend_entries=${RELEASE_BACKEND}" >> "$GITHUB_ENV"
 
           mkdir -p dist/debug dist/release
-          cp "$DEBUG_APK" dist/debug/KernelForge-1.0.0-debug.apk
-          cp "$RELEASE_APK" dist/release/KernelForge-1.0.0.apk
-          ( cd dist/debug && sha256sum KernelForge-1.0.0-debug.apk > SHA256SUMS.txt )
-          ( cd dist/release && sha256sum KernelForge-1.0.0.apk > SHA256SUMS.txt )
+          cp "$DEBUG_APK" dist/debug/KernelForge-1.1.0-debug.apk
+          cp "$RELEASE_APK" dist/release/KernelForge-1.1.0.apk
+          ( cd dist/debug && sha256sum KernelForge-1.1.0-debug.apk > SHA256SUMS.txt )
+          ( cd dist/release && sha256sum KernelForge-1.1.0.apk > SHA256SUMS.txt )
 
           if [ "${HAS_RELEASE_KEY:-0}" = "1" ]; then
             SIGN_NOTE="Signed with the release keystore from repository secrets (KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD)."
@@ -198,7 +201,7 @@ jobs:
             SIGN_NOTE="WARNING: No release keystore secrets were available. This APK is signed with the Android debug keystore (fallback). Treat it as a test build; do not publish it as a stable release."
           fi
           {
-            echo "KernelForge 1.0.0"
+            echo "KernelForge 1.1.0"
             echo "$SIGN_NOTE"
             echo
             echo "--- app package ---"
@@ -276,7 +279,7 @@ jobs:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           name: KernelForge ${{ inputs.release_tag || github.ref_name }}
           files: |
-            dist/KernelForge-1.0.0.apk
+            dist/KernelForge-1.1.0.apk
             dist/SHA256SUMS.txt
             dist/SIGNING.txt
           generate_release_notes: true

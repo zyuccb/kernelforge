@@ -3,7 +3,9 @@
 #
 #   kf status [--json]
 #   kf env-install <abs-path-to-kernelforge-env-arm64.tar.gz>
+#   kf managers --json                      (manager/version registry; read-only)
 #   kf build --manager official|sukisu --source builtin|git|local \
+#            [--manager-version VER] \
 #            [--repo URL --ref REF | --path /abs/source] --jobs 1|2
 #
 # This tool only downloads/installs the build environment, prepares kernel
@@ -82,6 +84,142 @@ stage_marker() {
 
 json_escape() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g' | tr -d '\r\n'
+}
+
+sha256_valid() {
+    [ "${#1}" -eq 64 ] || return 1
+    case "$1" in
+        *[!0-9a-fA-F]*) return 1 ;;
+    esac
+    return 0
+}
+
+# ---------------------------------------------------------------- managers
+# Manager/version registry is the single source of truth: one directory per
+# manager (manager.env) and one env file per version under versions/. The
+# Android UI consumes `kf managers --json`; `kf build` validates the selected
+# manager/version against exactly the same files. Nothing here touches a
+# partition or the boot template.
+managers_cmd() {
+    case "${1:-}" in
+        ""|--json) ;;
+        *) err "用法: kf managers --json" ;;
+    esac
+    _mj_reg="$HOST_DIR/managers"
+    [ -d "$_mj_reg" ] || err "管理器注册表缺失：$_mj_reg（请重新安装后端）"
+    [ -f "$_mj_reg/registry.order" ] || err "管理器注册表缺少 registry.order"
+    _mj_out='{"ok":true,"managers":['
+    _mj_mcount=0
+    while IFS= read -r _mj_id || [ -n "$_mj_id" ]; do
+        case "$_mj_id" in
+            ''|\#*) continue ;;
+        esac
+        case "$_mj_id" in
+            *[!a-z0-9_-]*) err "管理器注册表包含非法 id：$_mj_id" ;;
+        esac
+        _mj_mdir="$_mj_reg/$_mj_id"
+        [ -d "$_mj_mdir" ] || err "管理器目录缺失：$_mj_id"
+        [ -f "$_mj_mdir/manager.env" ] || err "管理器缺少 manager.env：$_mj_id"
+        MANAGER_ID=""; MANAGER_NAME=""; MANAGER_KICKER=""; MANAGER_DESC=""
+        MANAGER_PACKAGE=""; MANAGER_RELEASE_URL=""; MANAGER_VERSION_PLACEHOLDER=""
+        # shellcheck disable=SC1090
+        . "$_mj_mdir/manager.env" || err "读取管理器配置失败：$_mj_id"
+        [ "$MANAGER_ID" = "$_mj_id" ] || err "管理器 ID 与目录不一致：$_mj_id / ${MANAGER_ID:-空}"
+        [ -n "$MANAGER_NAME" ] || err "管理器缺少名称：$_mj_id"
+        [ -n "$MANAGER_PACKAGE" ] || err "管理器缺少包名：$_mj_id"
+
+        _mj_versions=""
+        _mj_any_build=0
+        _mj_apk_url=""; _mj_apk_sha=""; _mj_apk_size="0"; _mj_apk_file=""; _mj_apk_dl=0
+        _mj_first_apk=1
+        for _mj_vf in "$_mj_mdir"/versions/*.env; do
+            [ -f "$_mj_vf" ] || continue
+            VERSION_ID=""; VERSION_LABEL=""; VERSION_FULL_LABEL=""
+            APK_VERSION_NAME=""; APK_VERSION_CODE=""; APK_PACKAGE=""
+            APK_URL=""; APK_SHA256=""; APK_SIZE=""; APK_FILE_NAME=""
+            RELEASE_URL=""; KERNEL_PATH=""; BUILDABLE="0"; VERSION_NOTE=""
+            # shellcheck disable=SC1090
+            . "$_mj_vf" || err "读取版本配置失败：$_mj_vf"
+            [ -n "$VERSION_ID" ] || err "版本缺少 VERSION_ID：$_mj_vf"
+            [ -n "$VERSION_LABEL" ] || err "版本缺少 VERSION_LABEL：$_mj_vf"
+            case "$BUILDABLE" in
+                1) _mj_v_build=1 ;;
+                0|"") _mj_v_build=0 ;;
+                *) err "非法 BUILDABLE（$_mj_vf）：$BUILDABLE" ;;
+            esac
+            case "$KERNEL_PATH" in
+                ""|official|sukisu) ;;
+                *) err "非法 KERNEL_PATH（$_mj_vf）：$KERNEL_PATH" ;;
+            esac
+            if [ "$_mj_v_build" = "1" ]; then
+                case "$KERNEL_PATH" in
+                    official|sukisu) _mj_any_build=1 ;;
+                    *) err "可构建版本缺少有效内核路径（$_mj_vf）" ;;
+                esac
+            fi
+            case "$APK_VERSION_CODE" in
+                ""|*[!0-9]*) err "非法 APK_VERSION_CODE（$_mj_vf）：${APK_VERSION_CODE:-空}" ;;
+            esac
+            case "$APK_SIZE" in
+                ""|*[!0-9]*) err "非法 APK_SIZE（$_mj_vf）：${APK_SIZE:-空}" ;;
+            esac
+            if [ -n "$APK_SHA256" ] && ! sha256_valid "$APK_SHA256"; then
+                err "非法 APK_SHA256（$_mj_vf）：需为 64 位十六进制"
+            fi
+            _mj_v_dl=0
+            if [ -n "$APK_URL" ] && [ -n "$APK_SHA256" ] && sha256_valid "$APK_SHA256"; then
+                _mj_v_dl=1
+            fi
+            _mj_v_pkg="${APK_PACKAGE:-$MANAGER_PACKAGE}"
+            _mj_v_ktag="内核路径未接入"
+            if [ "$_mj_v_build" = "1" ]; then _mj_v_ktag="可构建"; fi
+            _mj_v_bool=false; if [ "$_mj_v_build" = "1" ]; then _mj_v_bool=true; fi
+            _mj_v_dlbool=false; if [ "$_mj_v_dl" = "1" ]; then _mj_v_dlbool=true; fi
+            _mj_e_vid="$(json_escape "$VERSION_ID")"
+            _mj_e_vlabel="$(json_escape "$VERSION_LABEL")"
+            _mj_e_vfull="$(json_escape "${VERSION_FULL_LABEL:-$VERSION_LABEL}")"
+            _mj_e_vname="$(json_escape "$APK_VERSION_NAME")"
+            _mj_e_vurl="$(json_escape "$APK_URL")"
+            _mj_e_vsha="$(json_escape "$APK_SHA256")"
+            _mj_e_vfile="$(json_escape "$APK_FILE_NAME")"
+            _mj_e_vrel="$(json_escape "$RELEASE_URL")"
+            _mj_e_vkpath="$(json_escape "$KERNEL_PATH")"
+            _mj_e_vnote="$(json_escape "$VERSION_NOTE")"
+            _mj_e_vpkg="$(json_escape "$_mj_v_pkg")"
+            _mj_e_vktag="$(json_escape "$_mj_v_ktag")"
+            if [ -n "$_mj_versions" ]; then _mj_versions="$_mj_versions,"; fi
+            _mj_versions="${_mj_versions}{\"id\":\"${_mj_e_vid}\",\"label\":\"${_mj_e_vlabel}\",\"fullLabel\":\"${_mj_e_vfull}\",\"versionName\":\"${_mj_e_vname}\",\"versionCode\":${APK_VERSION_CODE},\"package\":\"${_mj_e_vpkg}\",\"apkUrl\":\"${_mj_e_vurl}\",\"apkSha256\":\"${_mj_e_vsha}\",\"apkSize\":${APK_SIZE},\"apkFileName\":\"${_mj_e_vfile}\",\"download\":${_mj_v_dlbool},\"releaseUrl\":\"${_mj_e_vrel}\",\"buildable\":${_mj_v_bool},\"kernelPath\":\"${_mj_e_vkpath}\",\"kernelTag\":\"${_mj_e_vktag}\",\"note\":\"${_mj_e_vnote}\"}"
+            if [ "$_mj_first_apk" = "1" ]; then
+                _mj_first_apk=0
+                _mj_apk_url="$APK_URL"; _mj_apk_sha="$APK_SHA256"; _mj_apk_size="$APK_SIZE"
+                _mj_apk_file="$APK_FILE_NAME"; _mj_apk_dl="$_mj_v_dl"
+            fi
+        done
+        _mj_ktag="内核路径未接入"
+        _mj_build=false
+        if [ "$_mj_any_build" = "1" ]; then _mj_ktag="可构建"; _mj_build=true; fi
+        _mj_vplaceholder=""
+        if [ -z "$_mj_versions" ]; then
+            _mj_vplaceholder="${MANAGER_VERSION_PLACEHOLDER:-暂无已验证版本}"
+        fi
+        _mj_e_id="$(json_escape "$MANAGER_ID")"
+        _mj_e_name="$(json_escape "$MANAGER_NAME")"
+        _mj_e_kicker="$(json_escape "$MANAGER_KICKER")"
+        _mj_e_desc="$(json_escape "$MANAGER_DESC")"
+        _mj_e_pkg="$(json_escape "$MANAGER_PACKAGE")"
+        _mj_e_rel="$(json_escape "$MANAGER_RELEASE_URL")"
+        _mj_e_ktag="$(json_escape "$_mj_ktag")"
+        _mj_e_placeholder="$(json_escape "$_mj_vplaceholder")"
+        _mj_e_url="$(json_escape "$_mj_apk_url")"
+        _mj_e_sha="$(json_escape "$_mj_apk_sha")"
+        _mj_e_file="$(json_escape "$_mj_apk_file")"
+        _mj_apk_dlbool=false; if [ "$_mj_apk_dl" = "1" ]; then _mj_apk_dlbool=true; fi
+        if [ "$_mj_mcount" -gt 0 ]; then _mj_out="$_mj_out,"; fi
+        _mj_out="${_mj_out}{\"id\":\"${_mj_e_id}\",\"name\":\"${_mj_e_name}\",\"kicker\":\"${_mj_e_kicker}\",\"kernelTag\":\"${_mj_e_ktag}\",\"buildable\":${_mj_build},\"package\":\"${_mj_e_pkg}\",\"desc\":\"${_mj_e_desc}\",\"releaseUrl\":\"${_mj_e_rel}\",\"versionPlaceholder\":\"${_mj_e_placeholder}\",\"versions\":[${_mj_versions}],\"apk\":{\"url\":\"${_mj_e_url}\",\"sha256\":\"${_mj_e_sha}\",\"size\":${_mj_apk_size},\"fileName\":\"${_mj_e_file}\",\"download\":${_mj_apk_dlbool}}}"
+        _mj_mcount=$((_mj_mcount + 1))
+    done < "$_mj_reg/registry.order"
+    _mj_out="$_mj_out]}"
+    printf 'KF_MANAGERS=%s\n' "$_mj_out"
 }
 
 # Print the byte size of a regular file, symlink, or block device.
@@ -309,13 +447,14 @@ build_cmd() {
     require_root
     ensure_dirs
     check_device
-    MANAGER=""; SOURCE=""; JOBS="1"; REPO=""; REF=""; SRC_PATH=""
+    MANAGER=""; SOURCE=""; JOBS="1"; REPO=""; REF=""; SRC_PATH=""; MANAGER_VERSION=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --manager|--source|--jobs|--repo|--ref|--path)
+            --manager|--manager-version|--source|--jobs|--repo|--ref|--path)
                 [ "$#" -ge 2 ] || err "参数 $1 缺少值"
                 case "$1" in
                     --manager) MANAGER="$2" ;;
+                    --manager-version) MANAGER_VERSION="$2" ;;
                     --source) SOURCE="$2" ;;
                     --jobs) JOBS="$2" ;;
                     --repo) REPO="$2" ;;
@@ -328,7 +467,19 @@ build_cmd() {
         esac
     done
 
-    case "$MANAGER" in official|sukisu) ;; *) err "不支持的 manager: ${MANAGER:-（空）}" ;; esac
+    case "$MANAGER" in
+        official) ;;
+        sukisu) MANAGER="sukisu" ;;
+        bakasu|resukisu) MANAGER="bakasu" ;;
+        ksunext|kernelsu_next|kernelsu-next) MANAGER="ksunext" ;;
+        apatch) MANAGER="apatch" ;;
+        *) err "不支持的管理器: ${MANAGER:-（空）}" ;;
+    esac
+    if [ -n "$MANAGER_VERSION" ]; then
+        case "$MANAGER_VERSION" in
+            *[!A-Za-z0-9._-]*) err "非法 manager version: $MANAGER_VERSION" ;;
+        esac
+    fi
     case "$SOURCE" in builtin|git|local) ;; *) err "不支持的 source: ${SOURCE:-（空）}" ;; esac
     [ "$JOBS" = "1" ] || [ "$JOBS" = "2" ] || err "并发数只允许 1 或 2（当前: ${JOBS:-空}）"
     if [ "$SOURCE" = "git" ]; then
@@ -356,11 +507,52 @@ build_cmd() {
         esac
     fi
 
-    if [ "$MANAGER" = "official" ]; then
-        MANAGER_LABEL="$MANAGER_OFFICIAL_LABEL"
+    # Resolve the selected manager/version from the registry. The existing
+    # kernel paths are still only official|sukisu; kf-inner receives the
+    # resolved kernel path, never the public manager/version label.
+    _m_dir="$HOST_DIR/managers/$MANAGER"
+    [ -f "$_m_dir/manager.env" ] || err "管理器未注册：$MANAGER（请重新安装后端）"
+    MANAGER_ID=""; MANAGER_NAME=""; MANAGER_KICKER=""; MANAGER_DESC=""
+    MANAGER_PACKAGE=""; MANAGER_RELEASE_URL=""
+    # shellcheck disable=SC1090
+    . "$_m_dir/manager.env" || err "读取管理器配置失败：$MANAGER"
+    [ "$MANAGER_ID" = "$MANAGER" ] || err "管理器注册表 ID 不一致：$MANAGER"
+    _ver_env=""; _ver_list=""; _first_env=""; _first_build_env=""
+    for _vf in "$_m_dir"/versions/*.env; do
+        [ -f "$_vf" ] || continue
+        _vid="$(. "$_vf" 2>/dev/null; printf '%s' "${VERSION_ID:-}")"
+        _vb="$(. "$_vf" 2>/dev/null; printf '%s' "${BUILDABLE:-0}")"
+        _ver_list="${_ver_list:+$_ver_list, }$_vid"
+        if [ -z "$_first_env" ]; then _first_env="$_vf"; fi
+        if [ "$_vb" = "1" ] && [ -z "$_first_build_env" ]; then _first_build_env="$_vf"; fi
+        if [ -n "$MANAGER_VERSION" ] && [ "$_vid" = "$MANAGER_VERSION" ]; then _ver_env="$_vf"; fi
+    done
+    if [ -n "$MANAGER_VERSION" ]; then
+        [ -n "$_ver_env" ] || err "未知的 manager version：$MANAGER_VERSION（可用: ${_ver_list:-无}）"
     else
-        MANAGER_LABEL="$MANAGER_SUKISU_LABEL"
+        _ver_env="$_first_build_env"
+        if [ -z "$_ver_env" ]; then
+            if [ -n "$_first_env" ]; then
+                # shellcheck disable=SC1090
+                . "$_first_env"
+                err "管理器 ${MANAGER_NAME:-$MANAGER} 的内核路径未接入，本版不可构建"
+            fi
+            err "管理器 $MANAGER 没有可用版本"
+        fi
     fi
+    # shellcheck disable=SC1090
+    . "$_ver_env" || err "读取版本配置失败"
+    if [ "${BUILDABLE:-0}" != "1" ]; then
+        err "版本 ${VERSION_ID:-${MANAGER_VERSION:-未知}} 仅提供管理器 APK，不可用于构建"
+    fi
+    case "${KERNEL_PATH:-}" in
+        official|sukisu) ;;
+        *) err "版本 ${VERSION_ID:-未知} 的内核路径无效" ;;
+    esac
+    MANAGER_KERNEL_PATH="$KERNEL_PATH"
+    MANAGER_VERSION_ID="${VERSION_ID:-}"
+    MANAGER_VERSION_LABEL="${VERSION_LABEL:-$MANAGER_VERSION_ID}"
+    MANAGER_LABEL="${VERSION_FULL_LABEL:-${MANAGER_NAME:-$MANAGER} $MANAGER_VERSION_LABEL}"
 
     acquire_lock
     check_env_installed
@@ -380,7 +572,7 @@ build_cmd() {
     START_SEC="$(date +%s)"
     log "[kf] KernelForge 构建开始"
     log "[kf] 构建 ID: $BUILD_ID"
-    log "[kf] 管理器: $MANAGER；源码: $SOURCE；并发: $JOBS"
+    log "[kf] 管理器: $MANAGER_LABEL（$MANAGER / $MANAGER_VERSION_ID；内核路径: $MANAGER_KERNEL_PATH）；源码: $SOURCE；并发: $JOBS"
     log "[kf] 模板: 当前 boot_a（只读，不写入任何分区）"
 
     if [ "$SOURCE" = "local" ]; then
@@ -397,11 +589,11 @@ build_cmd() {
     mkfifo "$FIFO" || err "无法创建输出管道"
     if [ "$SOURCE" = "git" ]; then
         sh "$BIN_DIR/kf-chroot.sh" /bin/bash /kf/bin/kf-inner build \
-            --manager "$MANAGER" --source "$SOURCE" --build-id "$BUILD_ID" --jobs "$JOBS" \
+            --manager "$MANAGER_KERNEL_PATH" --source "$SOURCE" --build-id "$BUILD_ID" --jobs "$JOBS" \
             --repo "$REPO" --ref "$REF" > "$FIFO" 2>&1 &
     else
         sh "$BIN_DIR/kf-chroot.sh" /bin/bash /kf/bin/kf-inner build \
-            --manager "$MANAGER" --source "$SOURCE" --build-id "$BUILD_ID" --jobs "$JOBS" \
+            --manager "$MANAGER_KERNEL_PATH" --source "$SOURCE" --build-id "$BUILD_ID" --jobs "$JOBS" \
             > "$FIFO" 2>&1 &
     fi
     _child=$!
@@ -536,11 +728,14 @@ build_cmd() {
     _e_image="$(json_escape "$_pub/Image.gz")"
     _e_manager="$(json_escape "$MANAGER")"
     _e_label="$(json_escape "$MANAGER_LABEL")"
+    _e_mver="$(json_escape "$MANAGER_VERSION_ID")"
+    _e_mverlabel="$(json_escape "$MANAGER_VERSION_LABEL")"
+    _e_kpath="$(json_escape "$MANAGER_KERNEL_PATH")"
     _e_source="$(json_escape "$SOURCE")"
     _e_out="$(json_escape "$OUT_DIR")"
     _e_built="$(json_escape "$BUILT_AT")"
-    RESULT="$(printf '{"boot":"%s","image":"%s","sha256":"%s","image_sha256":"%s","manager":"%s","manager_label":"%s","source":"%s","out_dir":"%s","built_at":"%s","duration_ms":%s,"boot_size":%s}' \
-        "$_e_boot" "$_e_image" "$BOOT_SHA" "$IMAGE_SHA" "$_e_manager" "$_e_label" "$_e_source" "$_e_out" "$_e_built" "$DURATION_MS" "$_bsize")"
+    RESULT="$(printf '{"boot":"%s","image":"%s","sha256":"%s","image_sha256":"%s","manager":"%s","manager_label":"%s","manager_version":"%s","manager_version_label":"%s","kernel_path":"%s","source":"%s","out_dir":"%s","built_at":"%s","duration_ms":%s,"boot_size":%s}' \
+        "$_e_boot" "$_e_image" "$BOOT_SHA" "$IMAGE_SHA" "$_e_manager" "$_e_label" "$_e_mver" "$_e_mverlabel" "$_e_kpath" "$_e_source" "$_e_out" "$_e_built" "$DURATION_MS" "$_bsize")"
 
     if ! printf '%s\n' "$RESULT" > "$HOST_DIR/out/latest.json.tmp"; then
         err "写入 latest.json 失败"
@@ -571,8 +766,10 @@ build_cmd() {
 usage() {
     printf 'KernelForge 后端（只构建，不刷写）\n'
     printf '  kf status [--json]\n'
+    printf '  kf managers --json\n'
     printf '  kf env-install <环境包.tar.gz 绝对路径>\n'
     printf '  kf build --manager official|sukisu --source builtin|git|local \\\n'
+    printf '           [--manager-version VER] \\\n'
     printf '           [--repo URL --ref REF | --path /abs/source] --jobs 1|2\n'
 }
 
@@ -580,6 +777,10 @@ case "${1:-}" in
     status)
         shift
         status_cmd "$@"
+        ;;
+    managers)
+        shift
+        managers_cmd "$@"
         ;;
     env-install)
         shift
@@ -597,7 +798,7 @@ case "${1:-}" in
         exit 2
         ;;
     *)
-        printf 'KF_ERROR=未知命令：%s（只支持 status / env-install / build；本工具不提供刷写功能）\n' "$1"
+        printf 'KF_ERROR=未知命令：%s（只支持 status / managers / env-install / build；本工具不提供刷写功能）\n' "$1"
         exit 2
         ;;
 esac

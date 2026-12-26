@@ -9,12 +9,13 @@
  * When any of the three is missing/invalid the app shows "环境包尚未发布" and
  * does NOT hit the network.
  *
- * managers: the official KernelSU v0.9.5 release asset is public and has no
- * published digest; the APK is downloaded over HTTPS and its real SHA-256 is
- * shown after download. SukiSU only offers a releases page (external link).
+ * managers: the registry is the single source of truth and is read through
+ * `kf managers --json`. SukiSU-Nova v3.0.0 and the official KernelSU v0.9.5
+ * APK are direct HTTPS links with a pinned SHA-256 and size. SukiSU Ultra
+ * currently offers only its release page.
  */
 window.KF_CONFIG = {
-  APP_VERSION: "1.0.0",
+  APP_VERSION: "1.1.0",
 
   ENV_VERSION: "env-v1",
   ENV_URL: "https://github.com/zyuccb/kernelforge/releases/download/env-v1/kernelforge-env-arm64.tar.gz",
@@ -24,5 +25,5 @@ window.KF_CONFIG = {
   OFFICIAL_KSU_VERSION: "v0.9.5",
   OFFICIAL_MANAGER_APK_URL:
     "https://github.com/tiann/KernelSU/releases/download/v0.9.5/KernelSU_v0.9.5_11872-release.apk",
-  SUKISU_MANAGER_URL: "https://github.com/SukiSU-Ultra/SukiSU-Ultra/releases"
+  SUKISU_MANAGER_URL: "https://github.com/SukiSU-Nova/SukiSU-Nova/releases"
 };

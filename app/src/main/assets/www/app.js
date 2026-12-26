@@ -1,4 +1,4 @@
-/* KernelForge 内核工坊 — WebView UI controller (v1.0.0)
+/* KernelForge 内核工坊 — WebView UI controller (v1.1.0)
  *
  * Build-only workbench. This controller NEVER constructs or executes a
  * flash / dd / partition-write command. It only drives:
@@ -25,7 +25,7 @@
     auto: { sig: '', deadline: 0 }, autoDoneSig: '', autoOffSig: '',
     task: null, build: null, lastBuildCfg: null,
     envFlow: null, envAutoStarted: false,
-    mgr: null,
+    mgr: null, managerData: null, mgrCatalog: [], mgrSel: {}, mgrNoteId: '', mgrLoading: false,
     screen: 'boot', nav: [], recPending: null, recBusy: false, recStatus: null,
     pendingMem: null, resumeDownload: null, settingsOpen: false,
     toastTimer: 0, tickTimer: 0, seq: 0, initDone: false
@@ -77,13 +77,14 @@
     S.seq += 1;
     return prefix + '_' + Date.now().toString(36) + '_' + S.seq;
   }
-  function defaultsCfg() { return { manager: 'official', source: 'builtin', jobs: '1', repo: '', ref: '', path: '' }; }
+  function defaultsCfg() { return { manager: 'official', source: 'builtin', jobs: '1', repo: '', ref: '', path: '', managerVersion: '' }; }
   function loadCfg() {
     if (S.preview) return defaultsCfg();
     var c = defaultsCfg(), o = null;
     try { o = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch (e) { o = null; }
     if (o && typeof o === 'object') {
       if (o.manager === 'official' || o.manager === 'sukisu') c.manager = o.manager;
+      if (typeof o.managerVersion === 'string') c.managerVersion = o.managerVersion;
       if (o.source === 'builtin' || o.source === 'git' || o.source === 'local') c.source = o.source;
       if (o.jobs === '1' || o.jobs === '2') c.jobs = o.jobs;
       if (typeof o.repo === 'string') c.repo = o.repo;
@@ -99,6 +100,7 @@
   function normalizeCfg(c) {
     var d = defaultsCfg(), o = c || {};
     if (o.manager === 'official' || o.manager === 'sukisu') d.manager = o.manager;
+    if (typeof o.managerVersion === 'string') d.managerVersion = o.managerVersion;
     if (o.source === 'builtin' || o.source === 'git' || o.source === 'local') d.source = o.source;
     if (o.jobs === '1' || o.jobs === '2' || o.jobs === 1 || o.jobs === 2) d.jobs = String(o.jobs);
     if (typeof o.repo === 'string') d.repo = o.repo;
@@ -128,7 +130,7 @@
   }
 
   function managerLabel(m) {
-    if (m === 'sukisu') return 'SukiSU Nova + SUSFS';
+    if (m === 'sukisu') return 'SukiSU-Nova + SUSFS';
     return '官方 KernelSU ' + String(CFG.OFFICIAL_KSU_VERSION || 'v0.9.5');
   }
   function sourceLabel(c) {
@@ -162,6 +164,67 @@
     t.className = 'show' + (kind === 'err' ? ' err' : (kind === 'ok' ? ' ok' : ''));
     clearTimeout(S.toastTimer);
     S.toastTimer = setTimeout(function () { t.className = ''; }, 3000);
+  }
+
+  // ------------------------------------------------------------------- theme
+  // Preference: localStorage["kf.theme"] = "system" | "light" | "dark".
+  // theme.js applies the initial attribute before CSS loads; this keeps it in
+  // sync afterwards and updates the settings segmented control.
+  var THEME_KEY = 'kf.theme';
+  function themePref() {
+    var p = 'system';
+    try {
+      var s = localStorage.getItem(THEME_KEY);
+      if (s === 'light' || s === 'dark' || s === 'system') p = s;
+    } catch (e) { /* ignore */ }
+    return p;
+  }
+  function systemDark() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); }
+    catch (e) { return false; }
+  }
+  function applyTheme() {
+    var pref = themePref();
+    var dark = pref === 'dark' || (pref === 'system' && systemDark());
+    var root = document.documentElement;
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    root.setAttribute('data-theme-pref', pref);
+    $$('.seg-item[data-theme-mode]').forEach(function (el) {
+      var on = el.getAttribute('data-theme-mode') === pref;
+      el.classList.toggle('is-on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var tb = $('btn-theme');
+    if (tb) {
+      var next = dark ? '浅色' : '深色';
+      tb.setAttribute('aria-label', '切换为' + next + '外观');
+      tb.setAttribute('title', '切换为' + next + '外观');
+    }
+    // Native (appbuilder) bridge: let Android tint status/navigation bars to
+    // match. No-op when the method is absent so the Web UI still works.
+    try {
+      if (NATIVE && typeof NATIVE.setSystemBars === 'function') NATIVE.setSystemBars(dark ? 'dark' : 'light');
+    } catch (e) { /* ignore */ }
+    return { pref: pref, dark: dark };
+  }
+  function setThemePref(mode) {
+    if (mode !== 'system' && mode !== 'light' && mode !== 'dark') return;
+    try { localStorage.setItem(THEME_KEY, mode); } catch (e) { /* ignore */ }
+    var r = applyTheme();
+    toast(mode === 'system' ? '外观：跟随系统' : (mode === 'light' ? '外观：浅色' : '外观：深色'));
+    return r;
+  }
+  function toggleTheme() {
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    setThemePref(dark ? 'light' : 'dark');
+  }
+  function watchSystemTheme() {
+    try {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onChange = function () { if (themePref() === 'system') applyTheme(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    } catch (e) { /* ignore */ }
   }
 
   // ------------------------------------------------------------ marker parsing
@@ -343,7 +406,7 @@
     function statusObj() {
       return {
         ok: true,
-        backend_version: '1.0.0 (preview)',
+        backend_version: '1.1.0 (preview)',
         work_dir: base.workDir || '/data/local/tmp/kernelforge',
         device: {
           model: base.model || 'M2104K10AC', device: base.device || 'chopin',
@@ -619,11 +682,9 @@
     var b = $('btn-back');
     if (!b) return;
     var hide = true;
-    if (S.screen === 'boot' || S.screen === 'recovery' || S.screen === 'workbench') hide = true;
-    else if (S.screen === 'env') hide = false;
-    else if (S.screen === 'build') hide = false;
-    else if (S.screen === 'result') hide = false;
-    else if (S.screen === 'manager') hide = false;
+    if (S.screen === 'boot' || S.screen === 'recovery' || S.screen === 'workbench' || S.screen === 'env') hide = true;
+    else if (S.screen === 'build' || S.screen === 'result') hide = false;
+    else if (S.screen === 'manager') hide = !(S.nav && S.nav.indexOf('result') >= 0);
     b.hidden = hide;
   }
 
@@ -633,11 +694,12 @@
     $$('.screen').forEach(function (el) {
       el.classList.toggle('active', el.getAttribute('data-screen') === name);
     });
+    try { document.documentElement.setAttribute('data-screen', name); } catch (e) { /* ignore */ }
     try { window.scrollTo(0, 0); } catch (e) { /* ignore */ }
     updateBackBtn();
     if (name === 'env') { renderEnv(); }
     if (name === 'result') { renderResult(); }
-    if (name === 'manager') { renderManager(); }
+    if (name === 'manager') { renderManagerHub(); renderManager(); }
     if (name === 'workbench') { syncCfgUI(); renderWorkbench(); tickAutoBuild(); }
     if (name === 'recovery') { /* handled by showRecovery */ }
     updateTopbar();
@@ -756,10 +818,20 @@
     }
   }
 
+  function syncDockSpace() {
+    var dock = $('dock'), root = document.documentElement;
+    if (!dock || !root) return;
+    var h = dock.hidden ? 0 : (dock.offsetHeight || 0);
+    if (h > 0) root.style.setProperty('--dock-space', (h + 6) + 'px');
+    else root.style.removeProperty('--dock-space');
+  }
+
   function renderDock() {
-    var dock = $('dock'), ab = $('active-bar'), cb = $('cta-bar'), at = $('active-bar-text');
+    var dock = $('dock'), ab = $('active-bar'), cb = $('cta-bar'), at = $('active-bar-text'), tb = $('tabbar');
     if (!dock) return;
-    if (S.screen === 'boot' || S.screen === 'recovery') { dock.hidden = true; return; }
+    if (S.screen === 'boot' || S.screen === 'recovery') { dock.hidden = true; syncDockSpace(); return; }
+    var tabScreens = { workbench: 1, manager: 1, env: 1 };
+    var isTab = !!tabScreens[S.screen];
     var showActive = false, text = '';
     if (S.task) {
       var taskScreen = S.task.kind === 'env' ? 'env' : (S.task.kind === 'build' ? 'build' : 'manager');
@@ -782,12 +854,22 @@
         }
       }
     }
-    if (!showActive && S.screen !== 'workbench') { dock.hidden = true; return; }
+    if (!isTab && !showActive) { dock.hidden = true; syncDockSpace(); return; }
     dock.hidden = false;
     if (ab) ab.hidden = !showActive;
     if (at) at.textContent = text;
     if (cb) cb.hidden = S.screen !== 'workbench';
+    if (tb) tb.hidden = !isTab;
+    if (tb) {
+      $$('.tab', tb).forEach(function (el) {
+        var on = el.getAttribute('data-tab') === S.screen;
+        el.classList.toggle('is-on', on);
+        if (on) el.setAttribute('aria-current', 'page');
+        else el.removeAttribute('aria-current');
+      });
+    }
     if (S.screen === 'workbench') renderCta();
+    syncDockSpace();
   }
 
   // ------------------------------------------------------ backend / task helpers
@@ -834,7 +916,7 @@
     var extra = c.source === 'git'
       ? ('git:' + String(c.repo || '').trim() + '#' + String(c.ref || '').trim())
       : (c.source === 'local' ? ('local:' + String(c.path || '').trim()) : 'builtin');
-    return [c.manager, c.source, c.jobs, extra].join('~');
+    return [c.manager, c.source, c.jobs, extra, String(c.managerVersion || '')].join('~');
   }
   function focusField(id) {
     var el = $(id);
@@ -845,7 +927,7 @@
   function validateBuildConfig(cfg, interactive) {
     cfg = cfg || S.cfg;
     if (cfg.manager !== 'official' && cfg.manager !== 'sukisu') {
-      return { ok: false, field: null, message: '请选择管理器（官方 KernelSU 或 SukiSU）。' };
+      return { ok: false, field: null, message: '请选择管理器（官方 KernelSU 或 SukiSU-Nova）。' };
     }
     if (cfg.source !== 'builtin' && cfg.source !== 'git' && cfg.source !== 'local') {
       return { ok: false, field: null, message: '请选择内核源（内置 / Git / 本机路径）。' };
@@ -878,6 +960,7 @@
     if (cfg.source === 'git') cmd += ' --repo ' + shq(String(cfg.repo || '').trim()) + ' --ref ' + shq(String(cfg.ref || '').trim());
     else if (cfg.source === 'local') cmd += ' --path ' + shq(String(cfg.path || '').trim());
     cmd += ' --jobs ' + shq(String(cfg.jobs));
+    if (String(cfg.managerVersion || '').trim()) cmd += ' --manager-version ' + shq(String(cfg.managerVersion).trim());
     return cmd;
   }
   function autoEligible() {
@@ -1016,6 +1099,9 @@
     S.recBusy = false;
     S.recBenchRow = false;
     S.mgr = null;
+    S.managerData = null;
+    S.mgrSel = {};
+    S.mgrNoteId = '';
     resetBootUI();
     fillBootInfo();
     setScreen('boot', []);
@@ -1145,6 +1231,7 @@
       S.auto.sig = '';
       S.auto.deadline = 0;
       S.envAutoStarted = false;
+      prefetchManagers();
       setTimeout(function () {
         if (token !== S.bootToken) return;
         if (S.env.installed) setScreen('workbench', []);
@@ -2168,7 +2255,136 @@
   }
 
   // ------------------------------------------------------------------ manager
-  function mgrUrl() { return /^https:\/\//i.test(String(CFG.OFFICIAL_MANAGER_APK_URL || '').trim()) ? String(CFG.OFFICIAL_MANAGER_APK_URL).trim() : ''; }
+  // ------------------------------------------------------- manager JS wiring
+  // Build-version selector and manager hub share the same registry data.
+  function mgrVersionPick(rec, id) {
+    var list = (rec && rec.versions) || [];
+    var want = (S.mgrSel && S.mgrSel[id] != null) ? String(S.mgrSel[id]) : String((rec && rec.version) || '');
+    var v = null;
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].version) === want) { v = list[i]; break; }
+    }
+    if (!v && list.length) v = list[0];
+    return v || null;
+  }
+  function mgrSelection(id) {
+    var rec = null;
+    managerCatalog().forEach(function (m) { if (m.id === id) rec = m; });
+    if (!rec) rec = { id: id, name: id, versions: [], apk: null, releaseUrl: '' };
+    return { rec: rec, version: mgrVersionPick(rec, id) };
+  }
+  function mgrApkValid(apk) {
+    if (!apk) return false;
+    var u = String(apk.url || '').trim();
+    var s = String(apk.sha256 || '').trim().toLowerCase();
+    return /^https:\/\//i.test(u) && /^[a-f0-9]{64}$/.test(s) && Number(apk.size) > 0;
+  }
+  function mgrBuildableVersions(manager) {
+    var list = [];
+    managerCatalog().forEach(function (m) {
+      if (m.id !== manager) return;
+      (m.versions || []).forEach(function (v) {
+        if (v && v.version && v.buildable !== false) list.push(v);
+      });
+    });
+    if (!list.length && manager === 'official') {
+      (MGR_VERSION_FALLBACK.official || []).forEach(function (v) {
+        if (v && v.version) list.push({ version: v.version, label: v.label || v.version, buildable: true });
+      });
+    }
+    return list;
+  }
+  function syncBuildVersionUI(c) {
+    c = c || S.cfg || defaultsCfg();
+    var field = $('build-version-field'), sel = $('in-build-version');
+    if (!field || !sel) return;
+    var list = mgrBuildableVersions(c.manager);
+    if (!list.length) {
+      field.hidden = true;
+      sel.disabled = true;
+      sel.innerHTML = '<option value="">跟随所选内核路径的默认版本</option>';
+      if (c.managerVersion) { c.managerVersion = ''; if (S.cfg && S.cfg !== c) S.cfg.managerVersion = ''; saveCfg(); }
+      return;
+    }
+    var want = String(c.managerVersion || '');
+    var found = false, h = '';
+    list.forEach(function (v) {
+      if (String(v.version) === want) found = true;
+      h += '<option value="' + esc(v.version) + '">' + esc(v.label || v.version) + '</option>';
+    });
+    if (!found) want = String(list[0].version);
+    field.hidden = false;
+    sel.disabled = false;
+    sel.innerHTML = h;
+    sel.value = want;
+    if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+    if (String(c.managerVersion || '') !== want) {
+      c.managerVersion = want;
+      if (S.cfg && S.cfg !== c) S.cfg.managerVersion = want;
+      saveCfg();
+    }
+  }
+  function updateMgrVersionNote() {
+    var el = $('mgr-version-note');
+    if (!el) return;
+    var base = '当前可编译版本以工作台所选内核路径为准；其余管理器的内核路径尚未接入，不能用于本次编译。';
+    if (!S.mgrNoteId) {
+      el.textContent = '版本与 APK 数据来自后端管理器数据；' + base;
+      return;
+    }
+    var sel = mgrSelection(S.mgrNoteId), rec = sel.rec, v = sel.version;
+    var who = (rec && rec.name) || S.mgrNoteId;
+    if (v && v.version) who += ' ' + (v.label || v.version);
+    var note = (v && v.note) ? v.note : '暂无额外兼容说明';
+    el.textContent = who + '：' + note + '。' + base;
+  }
+  function mgrApplyData(data) {
+    if (data == null) return false;
+    S.managerData = data;
+    try { window.KF_MANAGERS = data; } catch (e) { /* ignore */ }
+    reloadManagers();
+    return true;
+  }
+  function prefetchManagers() {
+    if (S.preview || S.managerData != null || S.mgrLoading) return;
+    S.mgrLoading = true;
+    var cmd = 'sh ' + shq(hostBin()) + ' managers --json';
+    execSimple(cmd, 25000, function (r) {
+      S.mgrLoading = false;
+      var mv = null;
+      if (r && r.ok) {
+        var x = extractMarker(r.stdout, 'KF_MANAGERS');
+        if (x && x.present && !x.parseError && x.value && typeof x.value === 'object') mv = x.value;
+      }
+      if (mv) { mgrApplyData(mv); return; }
+      if (NATIVE && typeof NATIVE.getManagers === 'function') {
+        var d = null;
+        try { d = parseJ(NATIVE.getManagers()); } catch (e) { d = null; }
+        if (d && !(d && d.ok === false)) { mgrApplyData(d); return; }
+      }
+      reloadManagers();
+    });
+  }
+  function mgrCopyApk(id) {
+    var sel = mgrSelection(canonMgrId(id || 'official'));
+    var apk = sel.version && sel.version.apk;
+    if (!mgrApkValid(apk)) { toast('该版本缺少可复制的 APK 链接或校验信息', 'err'); return; }
+    mgrCopy(apk.url);
+  }
+  function mgrUrl() {
+    var sel = mgrSelection('official'), v = sel.version, apk = v && v.apk;
+    var u = apk ? String(apk.url || '').trim() : '';
+    if (/^https:\/\//i.test(u)) return u;
+    u = String(CFG.OFFICIAL_MANAGER_APK_URL || '').trim();
+    return /^https:\/\//i.test(u) ? u : '';
+  }
+  function mgrSukisuUrl() {
+    var sel = mgrSelection('sukisu');
+    var u = (sel.version && sel.version.releaseUrl) || (sel.rec && sel.rec.releaseUrl) || '';
+    u = String(u || '').trim();
+    if (!/^https:\/\//i.test(u)) u = String(CFG.SUKISU_MANAGER_URL || '').trim();
+    return /^https:\/\//i.test(u) ? u : '';
+  }
   function urlBaseName(url, fallback) {
     try {
       var u = new URL(url);
@@ -2249,28 +2465,42 @@
     updateTopbar();
     renderDock();
   }
-  function mgrStart() {
+  function mgrStart(id) {
     if (S.task) { toast('任务进行中，请稍候'); return; }
-    var url = mgrUrl();
-    if (!url) { toast('未配置官方管理器 APK 地址', 'err'); return; }
+    var mid = canonMgrId(id || 'official');
+    var sel = mgrSelection(mid), rec = sel.rec, v = sel.version, apk = v && v.apk;
+    if (!v) { toast('该管理器暂无可用版本', 'err'); return; }
+    if (!mgrApkValid(apk)) {
+      toast('该版本缺少完整 APK 地址、SHA-256 或文件大小，未提供应用内安装。', 'err');
+      return;
+    }
     if (S.screen !== 'manager') setScreen('manager', S.screen === 'result' ? ['workbench', 'result'] : ['workbench']);
     var prev = S.mgr;
-    if (prev && prev.phase === 'error' && prev.errorPhase === 'install' && prev.localPath) {
+    if (prev && prev.phase === 'error' && prev.errorPhase === 'install' && prev.localPath &&
+        prev.managerId === mid && prev.versionId === v.version) {
       launchMgrInstall(prev.localPath);
       return;
     }
-    var name = urlBaseName(url, 'KernelSU_v' + String(CFG.OFFICIAL_KSU_VERSION || '0.9.5') + '-release.apk');
-    var id = nextId('mgr');
+    var url = String(apk.url || '').trim();
+    var sha = String(apk.sha256 || '').trim().toLowerCase();
+    var size = Number(apk.size) || 0;
+    if (!/^https:\/\//i.test(url)) { toast('APK 地址无效，未开始下载', 'err'); return; }
+    if (!/^[a-f0-9]{64}$/.test(sha) || size <= 0) { toast('APK 校验信息不完整，未开始下载', 'err'); return; }
+    var name = String(apk.fileName || '').trim();
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(name)) name = urlBaseName(url, mid + '.apk');
+    var idn = nextId('mgr');
     S.mgr = {
-      phase: 'download', id: id, url: url, name: name, bytes: 0, total: 0,
+      phase: 'download', id: idn, managerId: mid, managerName: rec.name || mid,
+      versionId: v.version, versionLabel: v.label || v.version,
+      url: url, name: name, bytes: 0, total: size,
       localPath: '', dest: '', cmd: '', apkSha: '', term: null, since: 0,
       stdout: '', stderr: '', error: '', errorPhase: '', diag: '', pollFails: 0,
       startedAt: Date.now(), finishedAt: 0, done: false, ok: false
     };
-    S.task = { kind: 'manager', id: id, startedAt: Date.now(), screen: 'manager' };
+    S.task = { kind: 'manager', id: idn, startedAt: Date.now(), screen: 'manager' };
     keepAliveOn('正在下载管理器 APK · 请保持充电');
     try {
-      B.download(id, url, name, '', 0);
+      B.download(idn, url, name, sha, size);
     } catch (e) {
       mgrFail('download', '无法开始下载：' + ((e && e.message) || e), '');
       return;
@@ -2371,31 +2601,521 @@
     updateTopbar();
     renderDock();
   }
-  function renderManager() {
-    var m = S.mgr;
-    var startBtn = $('mgr-start'), state = $('mgr-state'), wrap = $('mgr-log-wrap');
-    var otherTask = !!(S.task && S.task.kind !== 'manager');
-    var label = '下载并安装', dis = otherTask;
-    if (m) {
-      if (m.phase === 'download' || m.phase === 'install') { label = '处理中…'; dis = true; }
-      else if (m.phase === 'done') label = '重新下载并安装';
-      else if (m.phase === 'error') {
-        label = (m.errorPhase === 'install' && m.localPath) ? '重试安装' : '重新下载并安装';
-        dis = otherTask;
+  // ------------------------------------------------------ manager hub catalog
+  // Static fallbacks for the five manager entries. Anything injected through
+  // window.KF_MANAGERS / window.KF_MANAGER_DATA (or NATIVE.getManagers()) is
+  // merged in by id; this UI never invents versions, APK links, or hashes.
+  var MGR_BASE = [
+    { id: 'official', name: 'KernelSU', kicker: '官方版本', tags: [], buildable: true, mono: 'K' },
+    { id: 'sukisu', name: 'SukiSU-Nova', kicker: '社区分支 · SukiSU 项目', tags: [], buildable: true, mono: 'N' },
+    {
+      id: 'sukisu_ultra', name: 'SukiSU Ultra', kicker: '独立分支', buildable: false, mono: 'U',
+      tags: ['内核路径未接入'],
+      desc: 'SukiSU Ultra 管理器入口（独立于 SukiSU-Nova）。Ultra 内核路径尚未接入，当前不能用于编译；请按项目发布页的说明安装与已刷内核匹配的管理器 APK。'
+    },
+    {
+      id: 'bakasu', name: 'BakaSU', kicker: '社区分支 · 原 ReSukiSU', buildable: false, mono: 'B',
+      tags: ['内核路径未接入'],
+      desc: 'BakaSU（原 ReSukiSU）管理器入口。内核路径尚未接入，当前不能用于编译；如已自行刷入对应内核，请按项目发布页的说明安装匹配的管理器 APK。'
+    },
+    {
+      id: 'ksunext', name: 'KernelSU-Next', kicker: '社区分支', buildable: false, mono: 'N',
+      tags: ['内核路径未接入'],
+      desc: 'KernelSU-Next 管理器入口。内核路径尚未接入，当前不能用于编译；请按项目发布页的说明选择与内核版本匹配的管理器 APK。'
+    },
+    {
+      id: 'apatch', name: 'APatch', kicker: 'KernelPatch 方案', buildable: false, mono: 'A',
+      tags: ['内核路径未接入'],
+      desc: 'APatch 管理器入口。它通过 KernelPatch 方案工作，与当前 KernelSU 构建流程不同；内核路径尚未接入，当前不能用于编译。'
+    }
+  ];
+  var MGR_VERSION_FALLBACK = {
+    official: [{ version: 'v0.9.5', label: 'KernelSU v0.9.5（4.14 兼容）' }],
+    sukisu: []
+  };
+  var MGR_ALIASES = {
+    official: 'official', kernelsu: 'official', kernelsuofficial: 'official',
+    sukisu: 'sukisu', sukinova: 'sukisu', sukisunova: 'sukisu', suki: 'sukisu',
+    sukisu_ultra: 'sukisu_ultra', sukisuultra: 'sukisu_ultra', sukiultra: 'sukisu_ultra',
+    bakasu: 'bakasu', bakasuold: 'bakasu', resukisu: 'bakasu', resukisudocs: 'bakasu',
+    ksunext: 'ksunext', kernelsunext: 'ksunext', kernelsu_next: 'ksunext',
+    apatch: 'apatch', kernelpatch: 'apatch'
+  };
+
+  function mstr(v) { return v == null ? '' : String(v).trim(); }
+  function mfirst(o, keys) {
+    if (!o || typeof o !== 'object') return '';
+    for (var i = 0; i < keys.length; i++) {
+      var v = o[keys[i]];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+      if (typeof v === 'number' && isFinite(v)) return v;
+      if (v != null && typeof v !== 'object' && v !== '') return v;
+    }
+    return '';
+  }
+  function canonMgrId(v) {
+    var k = String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '');
+    return MGR_ALIASES[k] || k;
+  }
+  function mgrDataList() {
+    var raw = null;
+    if (S.managerData != null) raw = S.managerData;
+    else if (window.KF_MANAGERS != null) raw = window.KF_MANAGERS;
+    else if (window.KF_MANAGER_DATA != null) raw = window.KF_MANAGER_DATA;
+    if (raw == null && NATIVE && typeof NATIVE.getManagers === 'function') {
+      try { raw = parseJ(NATIVE.getManagers()); } catch (e) { raw = null; }
+    }
+    if (typeof raw === 'string') {
+      try { raw = JSON.parse(raw); } catch (e2) { raw = null; }
+    }
+    if (raw && !Array.isArray(raw) && typeof raw === 'object') {
+      raw = raw.managers || raw.items || raw.list || raw.data || raw.result || null;
+    }
+    return Array.isArray(raw) ? raw : [];
+  }
+  function mgrApkOf(raw) {
+    var o = {}, a = raw && raw.apk;
+    if (typeof a === 'string') return { url: a.trim(), sha256: '', size: 0, fileName: '' };
+    if (!a || typeof a !== 'object') a = {};
+    o.url = mstr(mfirst(a, ['url', 'downloadUrl', 'download_url', 'apkUrl', 'apk_url'])) ||
+      mstr(mfirst(raw, ['apkUrl', 'apk_url', 'apkURL', 'apkDownloadUrl']));
+    o.sha256 = mstr(mfirst(a, ['sha256', 'sha', 'checksum', 'apkSha256', 'apk_sha256'])) ||
+      mstr(mfirst(raw, ['apkSha256', 'apk_sha256', 'apkSHA256', 'apkChecksum']));
+    o.size = Number(mfirst(a, ['size', 'bytes', 'length']) || mfirst(raw, ['apkSize', 'apk_size', 'apkBytes']) || 0) || 0;
+    o.fileName = mstr(mfirst(a, ['fileName', 'file_name', 'filename', 'name'])) ||
+      mstr(mfirst(raw, ['apkFileName', 'apk_file_name', 'apkName', 'fileName']));
+    return o;
+  }
+  function mgrVersionsOf(raw, base) {
+    var out = [], seen = {}, arr = raw && raw.versions;
+    if (Array.isArray(arr)) {
+      arr.forEach(function (it) {
+        var v = '', label = '', rel = '', apk = null, vb = null, kp = '', kt = '', note = '', dl = false;
+        if (typeof it === 'string' || typeof it === 'number') {
+          v = label = mstr(it);
+        } else if (it && typeof it === 'object') {
+          // appbuilder data shape: {id, label, fullLabel, versionName,
+          // versionCode, apkUrl, apkSha256, apkSize, apkFileName, download,
+          // releaseUrl, buildable, kernelPath, kernelTag, note}
+          v = mstr(mfirst(it, ['id', 'version', 'value', 'versionName', 'tag', 'name']));
+          label = mstr(mfirst(it, ['fullLabel', 'full_label'])) ||
+            mstr(mfirst(it, ['label', 'title', 'display', 'name'])) ||
+            mstr(mfirst(it, ['versionName', 'version_name'])) || v;
+          rel = mstr(mfirst(it, ['releaseUrl', 'release_url', 'releasePage', 'release_page']));
+          if (it.apk && typeof it.apk === 'object') apk = it.apk;
+          else {
+            var au = mstr(mfirst(it, ['apkUrl', 'apk_url']));
+            var af = mstr(mfirst(it, ['apkFileName', 'apk_file_name']));
+            var ash = mstr(mfirst(it, ['apkSha256', 'apk_sha256']));
+            var asz = Number(mfirst(it, ['apkSize', 'apk_size']) || 0) || 0;
+            if (au || af || ash || asz) apk = { url: au, sha256: ash, size: asz, fileName: af };
+          }
+          if (it.buildable === true) vb = true;
+          else if (it.buildable === false) vb = false;
+          kp = mstr(mfirst(it, ['kernelPath', 'kernel_path']));
+          kt = mstr(mfirst(it, ['kernelTag', 'kernel_tag']));
+          note = mstr(mfirst(it, ['note', 'compatNote', 'compat_note']));
+          dl = it.download === true;
+          if (vb === false) label += '（仅 APK）';
+        }
+        if (!v || seen[v]) return;
+        seen[v] = 1;
+        out.push({
+          id: mstr(mfirst((it && typeof it === 'object') ? it : {}, ['id'])) || v,
+          version: v,
+          versionName: mstr(mfirst((it && typeof it === 'object') ? it : {}, ['versionName', 'version_name'])) || v,
+          label: label || v,
+          releaseUrl: rel,
+          apk: apk,
+          buildable: vb,
+          kernelPath: kp,
+          kernelTag: kt,
+          note: note,
+          download: dl
+        });
+      });
+    }
+    // A lone version field is only trusted for the APK-only entries. For the
+    // two buildable paths the kernel baseline (official v0.9.5 / SukiSU-Nova +
+    // SUSFS) is fixed, so the UI must not replace it with an arbitrary tag.
+    if (!out.length && base.id !== 'official' && base.id !== 'sukisu') {
+      var one = mstr(mfirst(raw, ['version', 'latestVersion', 'latest_version']));
+      if (one) {
+        var lbl = mstr(mfirst(raw, ['versionLabel', 'version_label', 'versionName'])) || one;
+        out.push({ version: one, label: lbl, releaseUrl: '', apk: null });
       }
     }
+    return out;
+  }
+  function mergeManager(raw, base) {
+    raw = (raw && typeof raw === 'object') ? raw : {};
+    var id = base.id;
+    var versions = mgrVersionsOf(raw, base);
+    var apk = mgrApkOf(raw);
+    var buildable = base.buildable === true;
+    var tags = (base.tags || []).slice();
+    if (Array.isArray(raw.tags)) {
+      raw.tags.forEach(function (t) {
+        var s = mgrRawTag(t);
+        if (s && tags.indexOf(s) < 0) tags.push(s);
+      });
+    }
+    var pkg = mstr(mfirst(raw, ['package', 'packageName', 'package_name', 'pkg']));
+    var desired = mstr(mfirst(raw, ['version', 'latestVersion', 'latest_version']));
+    var selected = '';
+    if (desired) {
+      versions.forEach(function (v) { if (v.version === desired) selected = v.version; });
+    }
+    if (!selected) selected = versions.length ? versions[0].version : '';
+    return {
+      id: id,
+      name: mstr(mfirst(raw, ['name', 'displayName', 'display_name', 'title'])) || base.name,
+      kicker: mstr(mfirst(raw, ['kicker', 'category', 'group'])) || base.kicker,
+      desc: mstr(mfirst(raw, ['desc', 'description', 'summary'])) || base.desc || '',
+      tags: tags,
+      buildable: buildable,
+      mono: mstr(mfirst(raw, ['mono', 'initial'])) || base.mono || (base.name || '?').slice(0, 1).toUpperCase(),
+      versions: versions,
+      version: selected,
+      versionPlaceholder: mstr(mfirst(raw, ['versionPlaceholder', 'version_placeholder'])) || '暂无可用版本',
+      apk: apk,
+      packageName: pkg,
+      releaseUrl: mstr(mfirst(raw, ['releaseUrl', 'release_url', 'releasePage', 'release_page', 'releasesUrl'])),
+      apkLabel: mstr(mfirst(raw, ['apkLabel', 'apk_label', 'apkStatusLabel', 'apk_status_label'])),
+      apkTag: mstr(mfirst(raw, ['apkTag', 'apk_tag', 'apkStatusTag', 'apk_status_tag'])),
+      buildableReported: raw.buildable === true
+    };
+  }
+  function mgrRawTag(t) {
+    if (typeof t === 'string') return t.trim();
+    if (t && typeof t === 'object') return mstr(mfirst(t, ['label', 'text', 'name', 'value']));
+    return '';
+  }
+  function managerCatalog() {
+    var byId = {};
+    MGR_BASE.forEach(function (b) { byId[b.id] = b; });
+    var merged = {}, extras = [];
+    mgrDataList().forEach(function (r) {
+      if (!r || typeof r !== 'object') return;
+      var rawId = mfirst(r, ['id', 'key', 'managerId', 'manager_id', 'manager']);
+      var id = canonMgrId(rawId);
+      if (!id) return;
+      var base = byId[id] || { id: id, name: mstr(rawId) || id, kicker: '管理器', buildable: false, tags: ['内核路径未接入'], desc: '', mono: (id.slice(0, 1) || '?').toUpperCase() };
+      if (!merged[id]) {
+        merged[id] = mergeManager(r, base);
+        if (!byId[id]) extras.push(id);
+      }
+    });
+    return MGR_BASE.map(function (b) { return merged[b.id] || mergeManager({}, b); }).concat(extras.map(function (id) { return merged[id]; }));
+  }
+  function mgrHasApkInfo(apk) {
+    return !!(apk && (apk.url || apk.sha256 || apk.size > 0 || apk.fileName));
+  }
+  function mgrApkText(rec) {
+    if (rec.apkLabel) return rec.apkLabel;
+    var a = rec.apk || {};
+    if (mgrHasApkInfo(a)) {
+      var bits = [];
+      if (a.fileName) bits.push(a.fileName);
+      if (a.size > 0) bits.push(fmtBytes(a.size));
+      if (!bits.length && a.sha256) bits.push('校验值已收录');
+      if (!bits.length && a.url) bits.push('APK 链接已收录');
+      return bits.join(' · ') || 'APK 信息已收录';
+    }
+    return 'APK 信息待接入';
+  }
+  function mgrApkTag(rec) {
+    if (rec.apkTag) return rec.apkTag;
+    return mgrHasApkInfo(rec.apk) ? '已收录' : '待接入';
+  }
+  // Option payload for appbuilder's Hub version switch / APK download wiring.
+  // Keep value = version id; expose APK/compat metadata through data-* attrs.
+  function mgrVersionOptionHtml(v, selected) {
+    var attrs = '';
+    if (v.versionName) attrs += ' data-version-name="' + esc(v.versionName) + '"';
+    if (v.buildable === true) attrs += ' data-buildable="1"';
+    else if (v.buildable === false) attrs += ' data-buildable="0"';
+    if (v.kernelPath) attrs += ' data-kernel-path="' + esc(v.kernelPath) + '"';
+    if (v.kernelTag) attrs += ' data-kernel-tag="' + esc(v.kernelTag) + '"';
+    if (v.note) attrs += ' data-note="' + esc(v.note) + '"';
+    if (v.download) attrs += ' data-download="1"';
+    if (v.apk) {
+      if (v.apk.url) attrs += ' data-apk-url="' + esc(v.apk.url) + '"';
+      if (v.apk.sha256) attrs += ' data-apk-sha256="' + esc(v.apk.sha256) + '"';
+      if (v.apk.size > 0) attrs += ' data-apk-size="' + esc(v.apk.size) + '"';
+      if (v.apk.fileName) attrs += ' data-apk-file="' + esc(v.apk.fileName) + '"';
+    }
+    if (v.releaseUrl) attrs += ' data-release-url="' + esc(v.releaseUrl) + '"';
+    return '<option value="' + esc(v.version) + '"' + (selected ? ' selected' : '') + attrs + '>' + esc(v.label || v.version) + '</option>';
+  }
+  function fillMgrVersionSelect(id, rec, fallbacks) {
+    var sel = $(id);
+    if (!sel) return;
+    var list = (rec && rec.versions && rec.versions.length) ? rec.versions : (fallbacks || []);
+    var h = '';
+    if (!list.length) {
+      h = '<option value="">' + esc((rec && rec.versionPlaceholder) || '暂无可用版本') + '</option>';
+      sel.disabled = true;
+    } else {
+      list.forEach(function (v) {
+        h += mgrVersionOptionHtml(v, false);
+      });
+      sel.disabled = false;
+    }
+    sel.innerHTML = h;
+    var rid = rec && rec.id;
+    var want = (rid && S.mgrSel && S.mgrSel[rid] != null) ? String(S.mgrSel[rid]) : String((rec && rec.version) || '');
+    if (want) {
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i].version) === want) { sel.value = want; break; }
+      }
+    }
+    if (sel.selectedIndex < 0 && list.length) sel.selectedIndex = 0;
+    if (rid && list.length && sel.selectedIndex >= 0 && list[sel.selectedIndex]) {
+      S.mgrSel[rid] = String(list[sel.selectedIndex].version);
+    }
+  }
+  function renderOfficialApkStatus() {
+    var el = $('mgr-official-apk'), tag = $('mgr-official-apk-tag');
+    if (!el && !tag) return;
+    var sel = mgrSelection('official');
+    var apk = sel.version && sel.version.apk;
+    var text = 'APK 信息待接入', tagText = '待接入', cls = 'tag tag-warn';
+    if (mgrApkValid(apk)) {
+      text = '未下载 · ' + mgrApkText({ apk: apk });
+      tagText = '可下载'; cls = 'tag tag-ok';
+    } else if (mgrHasApkInfo(apk)) {
+      text = 'APK 信息已收录 · 缺少完整校验值';
+      tagText = '待补校验'; cls = 'tag tag-warn';
+    }
+    var m = (S.mgr && S.mgr.managerId === 'official') ? S.mgr : null;
+    if (m && m.versionId && sel.version && m.versionId !== sel.version.version) m = null;
+    if (m) {
+      if (m.phase === 'download') {
+        var pct = (m.total > 0) ? Math.min(100, Math.floor((m.bytes || 0) * 100 / m.total)) : null;
+        text = '正在下载' + (pct == null ? '…' : ' · ' + pct + '%');
+        tagText = '下载中'; cls = 'tag tag-warn';
+      } else if (m.phase === 'install') {
+        text = '下载完成 · 正在安装';
+        tagText = '安装中'; cls = 'tag tag-warn';
+      } else if (m.phase === 'done') {
+        text = '已安装 · ' + (m.versionLabel || '管理器 APK');
+        tagText = '已安装'; cls = 'tag tag-ok';
+      } else if (m.phase === 'error') {
+        text = m.errorPhase === 'install' ? '安装未完成 · 可重试' : '下载未完成 · 可重试';
+        tagText = '未完成'; cls = 'tag tag-warn';
+      }
+    }
+    if (el) el.textContent = text;
+    if (tag) { tag.textContent = tagText; tag.className = cls; }
+  }
+  function renderSukisuApkStatus(rec) {
+    var el = $('mgr-sukisu-apk'), tag = $('mgr-sukisu-apk-tag');
+    if (!el && !tag) return;
+    var text = '未提供直链 · 由发布页获取', tagText = '发布页', cls = 'tag tag-warn';
+    if (rec) {
+      var v = mgrVersionPick(rec, 'sukisu');
+      var apk = v && v.apk;
+      if (rec.apkLabel) {
+        text = rec.apkLabel;
+      } else if (v && v.download && mgrApkValid(apk)) {
+        text = '未下载 · ' + mgrApkText({ apk: apk });
+        tagText = '可下载'; cls = 'tag tag-ok';
+      } else if (mgrHasApkInfo(apk)) {
+        text = 'APK 已收录 · 无公开直链' + (apk.fileName ? ' · ' + apk.fileName : '') +
+          (apk.size > 0 ? ' · ' + fmtBytes(apk.size) : '');
+        tagText = '发布页'; cls = 'tag tag-warn';
+      }
+      if (rec.apkTag) { tagText = rec.apkTag; cls = rec.apkTag === '待接入' ? 'tag tag-warn' : 'tag tag-ok'; }
+    }
+    if (el) el.textContent = text;
+    if (tag) { tag.textContent = tagText; tag.className = cls; }
+  }
+  function mgrCardHtml(rec) {
+    var id = rec.id;
+    var tags = [];
+    (rec.tags || []).forEach(function (t) {
+      var core = (t === '内核路径未接入');
+      tags.push('<span class="tag' + (core ? ' tag-warn' : '') + '">' + esc(t) + '</span>');
+    });
+    if (rec.packageName) tags.push('<span class="tag"><span class="mono">' + esc(rec.packageName) + '</span></span>');
+    var curV = mgrVersionPick(rec, id);
+    if (curV && curV.version) S.mgrSel[id] = String(curV.version);
+    var opts = '', disabled = '';
+    if (rec.versions && rec.versions.length) {
+      rec.versions.forEach(function (v) {
+        opts += mgrVersionOptionHtml(v, !!curV && v.version === curV.version);
+      });
+    } else {
+      opts = '<option value="">' + esc(rec.versionPlaceholder || '暂无可用版本') + '</option>';
+      disabled = ' disabled';
+    }
+    var apk = (curV && curV.apk) || null;
+    var apkText = mgrApkText({ apk: apk, apkLabel: rec.apkLabel });
+    var apkCls = 'tag tag-warn', apkTag = '待接入';
+    if (mgrApkValid(apk)) { apkTag = '可下载'; apkCls = 'tag tag-ok'; }
+    else if (mgrHasApkInfo(apk)) { apkTag = '待补校验'; }
+    else if (rec.apkTag) { apkTag = rec.apkTag; }
+    var rel = String((curV && curV.releaseUrl) || rec.releaseUrl || '').trim();
+    if (!/^https:\/\//i.test(rel)) rel = '';
+    var mActive = (S.mgr && S.mgr.managerId === id) ? S.mgr : null;
+    var sameVer = !!(mActive && !mActive.versionId) || !!(mActive && curV && mActive.versionId === curV.version);
+    var btnLabel = '下载并安装', btnDis = (S.task ? ' disabled' : '');
+    var statusTag = apkTag, statusCls = apkCls;
+    var statusText = apkText;
+    if (mActive && sameVer) {
+      if (mActive.phase === 'download') {
+        var pct = (mActive.total > 0) ? Math.min(100, Math.floor((mActive.bytes || 0) * 100 / mActive.total)) : null;
+        statusText = '正在下载' + (pct == null ? '…' : ' · ' + pct + '%');
+        statusTag = '下载中'; statusCls = 'tag tag-warn'; btnLabel = '处理中…'; btnDis = ' disabled';
+      } else if (mActive.phase === 'install') {
+        statusText = '下载完成 · 正在安装';
+        statusTag = '安装中'; statusCls = 'tag tag-warn'; btnLabel = '处理中…'; btnDis = ' disabled';
+      } else if (mActive.phase === 'done') {
+        statusText = '已安装 · ' + (mActive.versionLabel || '');
+        statusTag = '已安装'; statusCls = 'tag tag-ok'; btnLabel = '重新下载并安装';
+      } else if (mActive.phase === 'error') {
+        statusText = mActive.errorPhase === 'install' ? '安装未完成' : '下载未完成';
+        statusTag = '未完成'; statusCls = 'tag tag-warn';
+        btnLabel = (mActive.errorPhase === 'install' && mActive.localPath) ? '重试安装' : '重新下载并安装';
+      }
+    }
+    var buttons = '';
+    if (mgrApkValid(apk) || (mActive && sameVer && mActive.localPath)) {
+      buttons += '<button class="btn btn-primary btn-sm" type="button" data-act="mgr-download" data-mgr="' + esc(id) + '"' + btnDis + '>' + esc(btnLabel) + '</button>';
+      if (mgrApkValid(apk)) {
+        buttons += '<button class="btn btn-ghost btn-sm" type="button" data-act="mgr-copy-apk" data-mgr="' + esc(id) + '">复制 APK 链接</button>';
+      }
+    }
+    if (rel) {
+      buttons += '<button class="btn btn-tonal btn-sm" type="button" data-act="mgr-open-link" data-url="' + esc(rel) + '">打开发布页</button>' +
+        '<button class="btn btn-ghost btn-sm" type="button" data-act="mgr-copy-link" data-url="' + esc(rel) + '">复制发布页</button>';
+    }
+    var btnRow = buttons ? '<div class="btn-row">' + buttons + '</div>' : '';
+    var selectId = 'mgr-version-' + String(id).replace(/[^a-zA-Z0-9_-]/g, '');
+    return '<article class="mgr-card card" data-mgr="' + esc(id) + '">' +
+      '<div class="mgr-head">' +
+        '<span class="mgr-icon mgr-mono" aria-hidden="true">' + esc(rec.mono || id.slice(0, 1).toUpperCase()) + '</span>' +
+        '<div class="mgr-titles"><div class="mgr-kicker">' + esc(rec.kicker || '管理器') + '</div><h2 class="mgr-name">' + esc(rec.name || id) + '</h2></div>' +
+        '<span class="tag tag-warn">仅 APK 入口</span>' +
+      '</div>' +
+      (tags.length ? '<div class="mgr-tags">' + tags.join('') + '</div>' : '') +
+      (rec.desc ? '<p class="op-desc">' + esc(rec.desc) + '</p>' : '') +
+      '<div class="mgr-field">' +
+        '<label class="mgr-field-label" for="' + esc(selectId) + '">版本</label>' +
+        '<div class="select-wrap">' +
+          '<select class="select" id="' + esc(selectId) + '" data-mgr-version="' + esc(id) + '"' + disabled + '>' + opts + '</select>' +
+          '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mgr-apk">' +
+        '<div class="mgr-apk-info"><span class="mgr-apk-label">管理器 APK</span><span class="mgr-apk-value">' + esc(statusText) + '</span></div>' +
+        '<span class="' + statusCls + '">' + esc(statusTag) + '</span>' +
+      '</div>' +
+      btnRow +
+      '</article>';
+  }
+  function renderManagerHub() {
+    var more = $('mgr-more');
+    if (!more) return;
+    var cat = managerCatalog();
+    S.mgrCatalog = cat;
+    var byId = {};
+    cat.forEach(function (m) { byId[m.id] = m; });
+    var ready = cat.filter(function (m) { return m.buildable; }).length;
+    var total = cat.length;
+    if ($('mgr-count-build')) $('mgr-count-build').textContent = String(ready);
+    if ($('mgr-count-all')) $('mgr-count-all').textContent = String(total);
+    if ($('mgr-count-apk-only')) $('mgr-count-apk-only').textContent = String(Math.max(0, total - ready));
+    if ($('mgr-hub-ready-n')) $('mgr-hub-ready-n').textContent = String(ready);
+    if ($('mgr-hub-pending-n')) $('mgr-hub-pending-n').textContent = String(Math.max(0, total - ready));
+    fillMgrVersionSelect('mgr-official-version', byId.official, MGR_VERSION_FALLBACK.official);
+    fillMgrVersionSelect('mgr-sukisu-version', byId.sukisu, MGR_VERSION_FALLBACK.sukisu);
+    renderSukisuApkStatus(byId.sukisu);
+    renderOfficialApkStatus();
+    var others = cat.filter(function (m) { return !m.buildable; });
+    more.innerHTML = others.length
+      ? others.map(mgrCardHtml).join('')
+      : '<div class="mgr-placeholder card">暂无更多管理器条目</div>';
+    if (S.mgrNoteId) updateMgrVersionNote();
+  }
+  function reloadManagers() {
+    renderManagerHub();
+    if (S.cfg) syncCfgUI();
+    if (S.screen === 'manager') renderManager();
+  }
+  function openExternalLink(url) {
+    var u = String(url || '').trim();
+    if (!/^https:\/\//i.test(u)) { toast('链接未配置或不是 https 地址', 'err'); return; }
+    mgrOpen(u);
+  }
+  function copyExternalLink(url) {
+    var u = String(url || '').trim();
+    if (!/^https:\/\//i.test(u)) { toast('链接未配置或不是 https 地址', 'err'); return; }
+    copyText(u, '已复制链接');
+  }
+  function renderManager() {
+    var m = S.mgr;
+    var startBtn = $('mgr-start'), state = $('mgr-state'), wrap = $('mgr-log-wrap'), op = $('mgr-op');
+    renderOfficialApkStatus();
+    if (m && m.managerId && m.managerId !== 'official') renderManagerHub();
+    var anyTask = !!S.task;
+    var offSel = mgrSelection('official');
+    var offApk = offSel.version && offSel.version.apk;
+    var offReady = mgrApkValid(offApk);
+    var offM = (m && m.managerId === 'official') ? m : null;
+    if (offM && offM.versionId && offSel.version && offM.versionId !== offSel.version.version) offM = null;
+    var label = '下载并安装', dis = anyTask || !offReady;
+    if (!offReady) label = 'APK 信息未就绪';
+    if (offM) {
+      if (offM.phase === 'download' || offM.phase === 'install') { label = '处理中…'; dis = true; }
+      else if (offM.phase === 'done') { label = '重新下载并安装'; dis = anyTask; }
+      else if (offM.phase === 'error') {
+        if (offM.errorPhase === 'install' && offM.localPath) { label = '重试安装'; dis = anyTask; }
+        else { label = '重新下载并安装'; dis = anyTask || !offReady; }
+      }
+    } else if (anyTask) {
+      label = '处理中…'; dis = true;
+    }
     if (startBtn) { startBtn.textContent = label; startBtn.disabled = !!dis; }
+    if (op) op.hidden = !m;
+    var skBtn = $('mgr-sukisu-start');
+    if (skBtn) {
+      var skSel = mgrSelection('sukisu');
+      var skApk = skSel.version && skSel.version.apk;
+      var skReady = mgrApkValid(skApk);
+      var skM = (m && m.managerId === 'sukisu') ? m : null;
+      if (skM && skM.versionId && skSel.version && skM.versionId !== skSel.version.version) skM = null;
+      var skLabel = '下载并安装', skDis = anyTask || !skReady;
+      if (!skReady) skLabel = 'APK 信息未就绪';
+      if (skM) {
+        if (skM.phase === 'download' || skM.phase === 'install') { skLabel = '处理中…'; skDis = true; }
+        else if (skM.phase === 'done') { skLabel = '重新下载并安装'; skDis = anyTask; }
+        else if (skM.phase === 'error') {
+          if (skM.errorPhase === 'install' && skM.localPath) { skLabel = '重试安装'; skDis = anyTask; }
+          else { skLabel = '重新下载并安装'; skDis = anyTask || !skReady; }
+        }
+      } else if (anyTask) {
+        skLabel = '处理中…'; skDis = true;
+      }
+      skBtn.textContent = skLabel; skBtn.disabled = !!skDis;
+    }
     if (wrap) wrap.hidden = !(m && m.term);
     if (!state) return;
+    var isOther = !!(m && m.managerId && m.managerId !== 'official');
+    var who = isOther
+      ? '<p class="hint">当前操作：<b>' + esc(m.managerName || m.managerId) + '</b>' +
+        (m.versionLabel ? ' · ' + esc(m.versionLabel) : '') + '</p>'
+      : '';
     var h = '';
     if (!m) {
-      h = '<div class="mgr-note">尚未准备。管理器与内核编译互相独立：下载并安装官方 KernelSU 管理器不计入编译流程，也不会修改任何分区。内核产物需由你自行用 TWRP / fastboot 刷入并重启后，再安装对应管理器确认 root。</div>';
+      h = '<div class="mgr-note">尚未准备。管理器与内核编译互相独立：下载并安装管理器 APK 不计入编译流程，也不会修改任何分区。内核产物需由你自行用 TWRP / fastboot 刷入并重启后，再安装对应管理器确认 root。</div>';
     } else if (m.phase === 'download') {
       var pct = (m.total > 0) ? Math.min(100, Math.floor((m.bytes || 0) * 100 / m.total)) : null;
       h = '<div class="panel">' +
         '<div class="phase-head"><span class="phase-step">下载管理器 APK</span><span class="phase-pct mono">' + (pct == null ? '…' : pct + '%') + '</span></div>' +
         (pct == null ? '<div class="bar indet"><i></i></div>' : '<div class="bar"><i style="width:' + pct + '%"></i></div>') +
-        '<div class="phase-meta">' + fmtBytes(m.bytes || 0) + (m.total > 0 ? ' / ' + fmtBytes(m.total) : '') + ' · 下载完成后会校验下载结果、复制到公开目录并尝试 pm install -r 安装</div>' +
+        '<div class="phase-meta">' + fmtBytes(m.bytes || 0) + (m.total > 0 ? ' / ' + fmtBytes(m.total) : '') + ' · 下载后校验 SHA-256 与文件大小，再复制到公开目录并尝试 pm install -r 安装</div>' +
         '</div>';
     } else if (m.phase === 'install') {
       h = '<div class="panel">' +
@@ -2408,8 +3128,10 @@
       var extra = '';
       if (m.dest) extra += '<span>APK 副本：' + esc(m.dest) + '</span>';
       if (m.apkSha) extra += '<span>下载文件 SHA-256：' + esc(m.apkSha) + '</span>';
+      var doneLabel = (m.managerId === 'official' ? '官方 KernelSU' : (m.managerName || '管理器')) +
+        ' ' + esc(m.versionLabel || (m.managerId === 'official' ? String(CFG.OFFICIAL_KSU_VERSION || 'v0.9.5') : ''));
       h = '<div class="mgr-ok"><span class="stamp pass">完成</span><div class="mgr-ok-body"><b>管理器已安装</b>' +
-        '<span>官方 KernelSU ' + esc(String(CFG.OFFICIAL_KSU_VERSION || 'v0.9.5')) + ' · pm install -r 返回 Success</span>' + extra + '</div></div>';
+        '<span>' + doneLabel + ' · pm install -r 返回 Success</span>' + extra + '</div></div>';
     } else if (m.phase === 'error') {
       var title = m.errorPhase === 'install' ? '管理器安装失败' : '管理器下载失败';
       h = '<div class="panel panel-danger">' +
@@ -2418,10 +3140,10 @@
         (m.diag ? '<pre class="boot-diag mono">' + esc(m.diag) + '</pre>' : '') +
         '<p class="hint">' + (m.errorPhase === 'install'
           ? '可点「重试安装」重新复制并执行 pm install；若系统拦截，请到公开目录手动安装 APK。'
-          : '请检查网络后重试；如仍失败，可用「浏览器打开」手动下载。') + '</p>' +
+          : '请检查网络后重试；如仍失败，可从发布页手动下载对应版本 APK。') + '</p>' +
         '</div>';
     }
-    state.innerHTML = h;
+    state.innerHTML = who + h;
   }
   function openManager() {
     if (S.task && S.task.kind !== 'manager') { toast('任务进行中，请稍候'); return; }
@@ -2431,6 +3153,7 @@
       refreshInfo();
       renderManager();
     }
+    if (S.managerData == null && !S.mgrLoading) prefetchManagers();
   }
   function openTask() {
     if (!S.task) return;
@@ -2505,6 +3228,7 @@
       var inp = el.querySelector('input');
       if (inp) el.classList.toggle('is-on', !!inp.checked);
     });
+    syncBuildVersionUI(c);
   }
 
   // ----------------------------------------------------------------- settings
@@ -2588,15 +3312,18 @@
     if (S.settingsOpen) return;
     refreshInfo();
     S.settingsOpen = true;
+    applyTheme();
     renderSettings();
     var sheet = $('settings-sheet');
     if (sheet) sheet.hidden = false;
+    try { document.documentElement.classList.add('sheet-open'); } catch (e) { /* ignore */ }
   }
   function closeSettings() {
     if (!S.settingsOpen) return;
     S.settingsOpen = false;
     var sheet = $('settings-sheet');
     if (sheet) sheet.hidden = true;
+    try { document.documentElement.classList.remove('sheet-open'); } catch (e) { /* ignore */ }
     if (S.screen === 'env' && S.env.installed && !S.task) {
       setScreen('workbench', []);
     }
@@ -2724,7 +3451,28 @@
   }
   function onCfgChange(ev) {
     var el = ev.target;
-    if (!el || el.type !== 'radio' || !el.name) return;
+    if (!el || !el.getAttribute) return;
+    var mv = el.getAttribute('data-mgr-version');
+    if (mv != null) {
+      S.mgrSel[mv] = el.value;
+      S.mgrNoteId = mv;
+      renderManagerHub();
+      if (S.screen === 'manager') renderManager();
+      updateMgrVersionNote();
+      return;
+    }
+    if (el.id === 'in-build-version') {
+      S.cfg.managerVersion = el.value || '';
+      S.autoOffSig = '';
+      saveCfg();
+      if (S.screen === 'workbench') {
+        tickAutoBuild();
+        if (S.screen === 'workbench') renderCta();
+      }
+      renderDock();
+      return;
+    }
+    if (el.type !== 'radio' || !el.name) return;
     commitCfg(el.name, el.value);
   }
   function onCfgInput(ev) {
@@ -2922,6 +3670,24 @@
 
   // ----------------------------------------------------------------- bindings
   function initApp() {
+    applyTheme();
+    watchSystemTheme();
+    // Manager Hub data hooks for appbuilder:
+    //   window.KF_MANAGERS = {ok:true, managers:[...]} (or JSON string)
+    //   window.__kfSetManagers(data) / window.__kfReloadManagers()
+    //   or NATIVE.getManagers() returning the same JSON/object
+    window.__kfSetManagers = function (data) {
+      S.managerData = data;
+      reloadManagers();
+    };
+    window.__kfReloadManagers = function () { reloadManagers(); };
+    try {
+      document.addEventListener('kf:managers', function (ev) {
+        S.managerData = (ev && ev.detail != null) ? ev.detail : (window.KF_MANAGERS != null ? window.KF_MANAGERS : window.KF_MANAGER_DATA);
+        reloadManagers();
+      });
+      window.addEventListener('resize', function () { syncDockSpace(); });
+    } catch (e0) { /* ignore */ }
     try {
       var raw = NATIVE ? NATIVE.getInfo() : '';
       var info = parseJ(raw);
@@ -3008,12 +3774,18 @@
     'copy-result': copyResult,
     'open-latest': openLatest,
     'jump-latest': function () { if (S.build && S.build.term) S.build.term.jump(); },
+    'toggle-theme': function () { toggleTheme(); },
+    'set-theme': function (el) { setThemePref(el.getAttribute('data-theme-mode') || 'system'); },
+    'mgr-open-link': function (el) { openExternalLink(el.getAttribute('data-url') || ''); },
+    'mgr-copy-link': function (el) { copyExternalLink(el.getAttribute('data-url') || ''); },
     'open-manager': openManager,
-    'mgr-start': mgrStart,
+    'mgr-start': function () { mgrStart('official'); },
+    'mgr-download': function (el) { mgrStart(el && el.getAttribute ? el.getAttribute('data-mgr') : 'official'); },
+    'mgr-copy-apk': function (el) { mgrCopyApk(el && el.getAttribute ? el.getAttribute('data-mgr') : 'official'); },
     'mgr-browser': function () { mgrOpen(mgrUrl()); },
     'mgr-copy-url': function () { mgrCopy(mgrUrl()); },
-    'mgr-sukisu-open': function () { mgrOpen(String(CFG.SUKISU_MANAGER_URL || '').trim()); },
-    'mgr-sukisu-copy': function () { mgrCopy(String(CFG.SUKISU_MANAGER_URL || '').trim()); },
+    'mgr-sukisu-open': function () { mgrOpen(mgrSukisuUrl()); },
+    'mgr-sukisu-copy': function () { mgrCopy(mgrSukisuUrl()); },
     'close-settings': closeSettings,
     'request-notify': requestNotify,
     'reselfcheck': reselfCheck,

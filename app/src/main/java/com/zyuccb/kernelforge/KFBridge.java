@@ -49,6 +49,7 @@ public final class KFBridge {
     private final String workDir;
     private final String hostDir;
     private final String publicDir;
+    private String managersCache;
 
     public KFBridge(Activity activity, boolean previewMode, String previewName) {
         this.activity = activity;
@@ -67,7 +68,7 @@ public final class KFBridge {
         try {
             PackageManager pm = activity.getPackageManager();
             PackageInfo pi = pm.getPackageInfo(activity.getPackageName(), 0);
-            o.put("appVersion", pi.versionName == null ? "1.0.0" : pi.versionName);
+            o.put("appVersion", pi.versionName == null ? "1.1.0" : pi.versionName);
             o.put("versionCode", pi.versionCode);
             o.put("packageName", activity.getPackageName());
             o.put("sdkInt", Build.VERSION.SDK_INT);
@@ -107,6 +108,85 @@ public final class KFBridge {
             }
         }
         return o.toString();
+    }
+
+    // --------------------------------------------------------------- managers
+
+    /**
+     * Read the manager/version registry synchronously for the Manager Hub.
+     * The registry is the single source of truth in backend/managers/**; this
+     * method only shells out to the bundled `kf managers --json` and returns
+     * the KF_MANAGERS payload (or a safe error object). It never installs or
+     * flashes anything. A successful result is cached for this process.
+     */
+    @JavascriptInterface
+    public String getManagers() {
+        if (managersCache != null) {
+            return managersCache;
+        }
+        try {
+            JSONObject err = new JSONObject();
+            err.put("ok", false);
+            err.put("managers", new JSONArray());
+            if (previewMode) {
+                err.put("error", "预览模式不读取真机管理器注册表");
+                return err.toString();
+            }
+            File kf = new File(hostDir, "bin/kf");
+            if (!kf.isFile()) {
+                err.put("error", "后端尚未释放，请先完成自检");
+                return err.toString();
+            }
+            KFUtil.SuResult r = KFUtil.runSuSync("sh " + KFUtil.shq(kf.getAbsolutePath()) + " managers --json", 12);
+            String out = r.output == null ? "" : r.output;
+            if (r.timedOut) {
+                err.put("error", "读取管理器注册表超时");
+                err.put("output", KFUtil.tail(out, 400));
+                return err.toString();
+            }
+            String payload = null;
+            String[] lines = out.split("\r?\n");
+            for (String line : lines) {
+                if (line.startsWith("KF_MANAGERS=")) {
+                    payload = line.substring("KF_MANAGERS=".length()).trim();
+                    break;
+                }
+            }
+            if (payload == null) {
+                String trimmed = out.trim();
+                if (trimmed.startsWith("{")) {
+                    payload = trimmed;
+                }
+            }
+            if (payload != null) {
+                JSONObject parsed = new JSONObject(payload);
+                managersCache = parsed.toString();
+                return managersCache;
+            }
+            err.put("error", "管理器注册表输出中缺少 KF_MANAGERS 标记");
+            err.put("output", KFUtil.tail(out, 600));
+            return err.toString();
+        } catch (Exception e) {
+            Log.w(TAG, "getManagers failed", e);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("managers", new JSONArray());
+                o.put("error", String.valueOf(e.getMessage()));
+                return o.toString();
+            } catch (Exception ignored) {
+                return "{\"ok\":false,\"managers\":[]}";
+            }
+        }
+    }
+
+    @JavascriptInterface
+    public void setSystemBars(final String mode) {
+        activity.runOnUiThread(() -> {
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).applySystemBars(mode);
+            }
+        });
     }
 
     // --------------------------------------------------------------- exec/poll

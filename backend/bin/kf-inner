@@ -244,7 +244,7 @@ if [ "$MANAGER" = "official" ]; then
     grep -qF 'obj-$(CONFIG_KSU) += kernelsu/' drivers/Makefile || die "drivers/Makefile 接入失败"
 else
     P="$HOST/patches/sukisu"
-    say "[kf] 应用 SukiSU Nova builtin-new + SUSFS + inline hooks 补丁"
+    say "[kf] 应用 SukiSU-Nova builtin-new + SUSFS + inline hooks 补丁"
     if [ -e drivers/kernelsu ]; then
         die "源码树已包含 drivers/kernelsu（不是干净的 Chopin 源码），无法重复打补丁"
     fi

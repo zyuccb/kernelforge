@@ -3,35 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'unsafe-inline' file:; img-src data: file:; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>内核工坊 · KernelForge</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="app">
 
-  <!-- ───────────── top bar ───────────── -->
+  <!-- ───────────── top app bar ───────────── -->
   <header class="topbar" id="topbar">
     <div class="topbar-in">
       <button class="icon-btn" id="btn-back" type="button" aria-label="返回上一屏" hidden>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>
       </button>
       <div class="brand" aria-label="内核工坊">
-        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2.75" y="2.75" width="18.5" height="18.5" rx="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
-          <path d="M9 7.5v9M9 12l4.9-4.5M9 12l4.9 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="square"/>
-          <circle cx="18" cy="6.3" r="1.6" fill="var(--accent)"/>
-        </svg>
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="7" y="7" width="10" height="10" rx="2.4"/>
+            <path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/>
+            <path d="M10.8 13.8v-3.6l2.8 1.8z" fill="currentColor" stroke="none"/>
+          </svg>
+        </span>
         <span class="brand-name">内核工坊</span>
       </div>
       <div class="topbar-right">
         <span class="preview-badge" id="preview-badge" hidden>预览</span>
         <span class="status-chip" id="status-chip" data-state="idle"><i class="led" aria-hidden="true"></i><span id="status-chip-text">待机</span></span>
+        <button class="icon-btn" id="btn-theme" type="button" data-act="toggle-theme" aria-label="切换深浅色" title="切换深浅色">
+          <svg class="ic-moon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4 8.2 8.2 0 1 0 20 14.6Z"/></svg>
+          <svg class="ic-sun" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.6"/><path d="M12 2.8v2.2M12 19v2.2M2.8 12H5M19 12h2.2M5.5 5.5l1.6 1.6M16.9 16.9l1.6 1.6M18.5 5.5l-1.6 1.6M7.1 16.9l-1.6 1.6"/></svg>
+        </button>
         <button class="icon-btn" id="btn-system" type="button" aria-label="系统信息与设置">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <path d="M4 7h6M14 7h6M4 12h3M11 12h9M4 17h8M16 17h4"/>
-            <circle cx="12" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="14" cy="17" r="2"/>
+            <circle cx="12" cy="7" r="1.9"/><circle cx="9" cy="12" r="1.9"/><circle cx="14" cy="17" r="1.9"/>
           </svg>
         </button>
       </div>
@@ -43,52 +50,68 @@
     <!-- ───────────── boot / self-check ───────────── -->
     <section class="screen" id="scr-boot" data-screen="boot">
       <div class="boot-wrap">
-        <div class="boot-head">
+        <div class="page-head">
           <div class="kicker">内核工坊</div>
-          <h1 class="boot-title">启动自检</h1>
-          <p class="boot-sub">检查 root 权限、后端脚本与编译环境，随后进入工作台。</p>
+          <h1 class="page-title">启动自检</h1>
+          <p class="page-sub">检查 root 权限、后端脚本与编译环境，随后进入工作台。</p>
         </div>
 
-        <div class="boot-plate">
-          <div class="boot-plate-row"><span class="k">设备</span><span class="v mono" id="boot-device">—</span></div>
-          <div class="boot-plate-row"><span class="k">系统</span><span class="v mono" id="boot-os">—</span></div>
-          <div class="boot-plate-row"><span class="k">内核</span><span class="v mono" id="boot-kernel">—</span></div>
+        <div class="device-card">
+          <div class="device-card-head">
+            <span class="ico-tile" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.6"/><path d="M10.5 18.4h3"/></svg>
+            </span>
+            <div class="device-card-title">
+              <div class="device-card-kicker">本机</div>
+              <div class="device-card-model mono" id="boot-device">—</div>
+            </div>
+          </div>
+          <dl class="device-facts">
+            <div><dt>系统</dt><dd class="mono" id="boot-os">—</dd></div>
+            <div><dt>内核</dt><dd class="mono" id="boot-kernel">—</dd></div>
+          </dl>
         </div>
 
-        <ol class="checks" id="boot-checks">
-          <li class="check" data-check="root">
-            <span class="check-mark" aria-hidden="true"></span>
-            <div class="check-body">
-              <div class="check-title">获取 root 权限</div>
-              <div class="check-detail">等待中…</div>
-            </div>
-            <span class="check-state">等待</span>
-          </li>
-          <li class="check" data-check="backend">
-            <span class="check-mark" aria-hidden="true"></span>
-            <div class="check-body">
-              <div class="check-title">释放后端脚本</div>
-              <div class="check-detail">等待中…</div>
-            </div>
-            <span class="check-state">等待</span>
-          </li>
-          <li class="check" data-check="status">
-            <span class="check-mark" aria-hidden="true"></span>
-            <div class="check-body">
-              <div class="check-title">读取后端状态</div>
-              <div class="check-detail">等待中…</div>
-            </div>
-            <span class="check-state">等待</span>
-          </li>
-          <li class="check" data-check="env">
-            <span class="check-mark" aria-hidden="true"></span>
-            <div class="check-body">
-              <div class="check-title">检查编译环境</div>
-              <div class="check-detail">等待中…</div>
-            </div>
-            <span class="check-state">等待</span>
-          </li>
-        </ol>
+        <div class="card checks-card">
+          <div class="card-head">
+            <h2 class="card-title">自检项</h2>
+            <span class="card-aside">4 项</span>
+          </div>
+          <ol class="checks" id="boot-checks">
+            <li class="check" data-check="root">
+              <span class="check-mark" aria-hidden="true"></span>
+              <div class="check-body">
+                <div class="check-title">获取 root 权限</div>
+                <div class="check-detail">等待中…</div>
+              </div>
+              <span class="check-state">等待</span>
+            </li>
+            <li class="check" data-check="backend">
+              <span class="check-mark" aria-hidden="true"></span>
+              <div class="check-body">
+                <div class="check-title">释放后端脚本</div>
+                <div class="check-detail">等待中…</div>
+              </div>
+              <span class="check-state">等待</span>
+            </li>
+            <li class="check" data-check="status">
+              <span class="check-mark" aria-hidden="true"></span>
+              <div class="check-body">
+                <div class="check-title">读取后端状态</div>
+                <div class="check-detail">等待中…</div>
+              </div>
+              <span class="check-state">等待</span>
+            </li>
+            <li class="check" data-check="env">
+              <span class="check-mark" aria-hidden="true"></span>
+              <div class="check-body">
+                <div class="check-title">检查编译环境</div>
+                <div class="check-detail">等待中…</div>
+              </div>
+              <span class="check-state">等待</span>
+            </li>
+          </ol>
+        </div>
 
         <div class="boot-hint" id="boot-hint" hidden></div>
 
@@ -106,7 +129,7 @@
         </div>
 
         <div class="btn-row" id="boot-actions" hidden>
-          <button class="btn btn-primary" id="boot-enter" type="button" data-act="boot-enter">进入工作台</button>
+          <button class="btn btn-primary btn-wide" id="boot-enter" type="button" data-act="boot-enter">进入工作台</button>
         </div>
 
         <details class="diag" id="boot-diag-box">
@@ -162,7 +185,7 @@
           <p class="page-sub">本机需要一套 arm64 Ubuntu 22.04 + clang-13 工具链。下载、校验、解压，全部在这台手机上完成。</p>
         </div>
 
-        <div class="env-plate">
+        <div class="card env-plate">
           <div class="env-row"><span class="k">环境包</span><span class="v mono"><span id="env-ver">—</span> · <span id="env-size-label">—</span></span></div>
           <div class="env-row"><span class="k">SHA-256</span><span class="v mono" id="env-sha-label">—</span></div>
           <div class="env-row"><span class="k">可用空间</span><span class="v mono" id="env-free">—</span></div>
@@ -171,7 +194,7 @@
 
         <div id="env-state" aria-live="polite"></div>
 
-        <div class="term-wrap" id="env-log-wrap" hidden>
+        <div class="term-wrap card" id="env-log-wrap" hidden>
           <div class="term-head"><span>安装日志</span><span class="mono" id="env-log-meta">0 行</span></div>
           <div class="term-shell">
             <div class="term" id="env-log" tabindex="0" aria-label="环境安装日志"></div>
@@ -192,50 +215,39 @@
           <p class="page-sub">选管理器与内核源，本机编译打包。只生成 boot.img / Image.gz 与 SHA-256，不提供任何刷写或写分区功能；刷入由你自行完成。</p>
         </div>
 
-        <div class="nameplate" aria-label="本机与编译流程">
-          <div class="np-head">
-            <div class="np-id">
-              <span class="np-k">本机</span>
-              <span class="np-model mono" id="np-model">M2104K10AC</span>
+        <section class="hero-card" aria-label="本机与编译环境">
+          <div class="hero-head">
+            <div class="hero-id">
+              <div class="hero-kicker">本机</div>
+              <div class="hero-model mono" id="np-model">M2104K10AC</div>
             </div>
             <span class="stamp" id="np-stamp">可编译</span>
           </div>
-          <dl class="np-facts">
+          <dl class="hero-facts">
             <div><dt>设备</dt><dd class="mono" id="np-device">chopin</dd></div>
             <div><dt>系统</dt><dd class="mono" id="np-android">13</dd></div>
             <div><dt>内核</dt><dd class="mono" id="np-kernel">4.14.186</dd></div>
           </dl>
           <div class="env-strip" id="env-strip"></div>
-          <div class="np-pipeline">
-            <div class="pipeline-head"><span>编译流程</span><span>开始后自动推进</span></div>
-            <div class="stages stages-flat" aria-label="编译流程">
-              <div class="stage" data-stage="prepare"><span class="stage-node">1</span><span class="stage-name">准备</span></div>
-              <div class="stage" data-stage="patch"><span class="stage-node">2</span><span class="stage-name">补丁</span></div>
-              <div class="stage" data-stage="build"><span class="stage-node">3</span><span class="stage-name">编译</span></div>
-              <div class="stage" data-stage="image"><span class="stage-node">4</span><span class="stage-name">镜像</span></div>
-              <div class="stage" data-stage="package"><span class="stage-node">5</span><span class="stage-name">打包</span></div>
-              <div class="stage" data-stage="done"><span class="stage-node">6</span><span class="stage-name">完成</span></div>
-            </div>
-          </div>
-        </div>
+        </section>
 
-        <div class="latest-card" id="latest-card" hidden>
+        <div class="latest-card card" id="latest-card" hidden>
           <div class="latest-main">
             <div class="latest-label">上次构建</div>
             <div class="latest-title" id="latest-title">—</div>
             <div class="latest-meta mono" id="latest-meta">—</div>
           </div>
-          <button class="btn btn-ghost btn-sm" type="button" data-act="open-latest">查看详情</button>
+          <button class="btn btn-tonal btn-sm" type="button" data-act="open-latest">查看详情</button>
         </div>
 
-        <section class="cfg" aria-labelledby="cfg1-title">
+        <section class="cfg card" aria-labelledby="cfg1-title">
           <div class="cfg-head">
             <span class="cfg-num" aria-hidden="true">1</span>
             <div class="cfg-title-wrap">
               <h2 id="cfg1-title">管理器</h2>
               <p>决定 root 方案与内核补丁。</p>
             </div>
-            <span class="cfg-side">2 个方案</span>
+            <span class="cfg-side">2 个可构建</span>
           </div>
           <div class="opts" role="radiogroup" aria-labelledby="cfg1-title">
             <label class="opt" data-opt="official">
@@ -251,16 +263,27 @@
               <input type="radio" name="manager" value="sukisu">
               <span class="opt-mark" aria-hidden="true"></span>
               <span class="opt-main">
-                <span class="opt-top"><b>SukiSU Nova + SUSFS</b><span class="tag">NOVA · SUSFS</span></span>
-                <span class="opt-desc">SukiSU-Nova 集成 SUSFS 隐藏，使用现有补丁集；要求源码基线匹配 pinned commit。</span>
+                <span class="opt-top"><b>SukiSU-Nova</b><span class="tag">SUSFS</span></span>
+                <span class="opt-desc">SukiSU-Nova + SUSFS 内核路径；与 SukiSU Ultra 分开维护；要求源码基线匹配 pinned commit。</span>
                 <span class="opt-meta">补丁基线 <span class="mono">0647a49</span> · 仅 Chopin 4.14</span>
               </span>
             </label>
           </div>
-          <p class="cfg-more">版本与更多管理器将在后续加入</p>
+          <!-- 版本选择 hook（由 appbuilder 冻结后接入数据）：默认隐藏，填充并接线后移除 hidden。 -->
+          <div class="field" id="build-version-field" hidden>
+            <label for="in-build-version">内核版本</label>
+            <div class="select-wrap">
+              <select class="select" id="in-build-version" data-cfg="managerVersion">
+                <option value="">跟随所选内核路径的默认版本</option>
+              </select>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>
+            </div>
+            <p class="hint">仅列出所选内核路径可构建的版本；具体选项由管理器数据提供。</p>
+          </div>
+          <p class="cfg-more">其余管理器暂未接入内核路径；可在「管理器」页准备 APK</p>
         </section>
 
-        <section class="cfg" aria-labelledby="cfg2-title">
+        <section class="cfg card" aria-labelledby="cfg2-title">
           <div class="cfg-head">
             <span class="cfg-num" aria-hidden="true">2</span>
             <div class="cfg-title-wrap">
@@ -300,24 +323,22 @@
           </div>
           <div class="field" id="field-git" hidden>
             <label for="in-repo">仓库地址</label>
-            <input id="in-repo" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://github.com/…/android_kernel_chopin_android_T.git">
-            <label for="in-ref">Ref（分支 / 标签 / commit）</label>
-            <input id="in-ref" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="例如 T 或 0647a49c9557faa92b90c4ae188587787226be9e">
-            <p class="hint">仅适配 Chopin 4.14 系内核；SukiSU 补丁要求特定基线，失败会明确报错。</p>
+            <input id="in-repo" type="url" inputmode="url" autocomplete="off" placeholder="https://github.com/owner/kernel-repo" spellcheck="false">
+            <label for="in-ref">Ref（分支、标签或 commit）</label>
+            <input id="in-ref" type="text" autocomplete="off" placeholder="例如 T 或 0647a49c9557" spellcheck="false">
           </div>
           <div class="field" id="field-local" hidden>
-            <label for="in-path">本机源码绝对路径</label>
-            <input id="in-path" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="/sdcard/kernel/chopin 或 /data/local/tmp/…">
-            <p class="hint">仅适配 Chopin 4.14 系内核；请填写手机上的绝对路径，且已完整解压源码。</p>
+            <label for="in-path">源码目录绝对路径</label>
+            <input id="in-path" type="text" autocomplete="off" placeholder="/storage/emulated/0/kernel/chopin" spellcheck="false">
           </div>
         </section>
 
-        <section class="cfg" aria-labelledby="cfg3-title">
+        <section class="cfg card" aria-labelledby="cfg3-title">
           <div class="cfg-head">
             <span class="cfg-num" aria-hidden="true">3</span>
             <div class="cfg-title-wrap">
               <h2 id="cfg3-title">并发</h2>
-              <p>整机 6 GB 内存，默认稳妥优先。</p>
+              <p>决定编译同时使用多少任务。</p>
             </div>
           </div>
           <div class="opts opts-row" role="radiogroup" aria-labelledby="cfg3-title">
@@ -325,15 +346,15 @@
               <input type="radio" name="jobs" value="1">
               <span class="opt-mark" aria-hidden="true"></span>
               <span class="opt-main">
-                <span class="opt-top"><b>1 并发</b><span class="tag">推荐</span></span>
-                <span class="opt-desc">编译更慢，但内存压力小、更稳。</span>
+                <span class="opt-top"><b>1 并发</b><span class="tag">稳</span></span>
+                <span class="opt-desc">更省内存，适合 8GB 及以下机型。</span>
               </span>
             </label>
             <label class="opt opt-seg" data-opt="jobs2">
               <input type="radio" name="jobs" value="2">
               <span class="opt-mark" aria-hidden="true"></span>
               <span class="opt-main">
-                <span class="opt-top"><b>2 并发</b><span class="tag">高级</span></span>
+                <span class="opt-top"><b>2 并发</b><span class="tag">快</span></span>
                 <span class="opt-desc">更快，但需要足够 swap；可能 OOM。</span>
               </span>
             </label>
@@ -356,13 +377,19 @@
           <p class="page-sub" id="build-sub">—</p>
         </div>
 
-        <div class="stages" id="build-stages" aria-label="编译阶段">
-          <div class="stage" data-stage="prepare"><span class="stage-node">1</span><span class="stage-name">准备</span></div>
-          <div class="stage" data-stage="patch"><span class="stage-node">2</span><span class="stage-name">补丁</span></div>
-          <div class="stage" data-stage="build"><span class="stage-node">3</span><span class="stage-name">编译</span></div>
-          <div class="stage" data-stage="image"><span class="stage-node">4</span><span class="stage-name">镜像</span></div>
-          <div class="stage" data-stage="package"><span class="stage-node">5</span><span class="stage-name">打包</span></div>
-          <div class="stage" data-stage="done"><span class="stage-node">6</span><span class="stage-name">完成</span></div>
+        <div class="card stages-card">
+          <div class="card-head">
+            <h2 class="card-title">编译流程</h2>
+            <span class="card-aside">6 个阶段</span>
+          </div>
+          <div class="stages" id="build-stages" aria-label="编译阶段">
+            <div class="stage" data-stage="prepare"><span class="stage-node">1</span><span class="stage-name">准备</span></div>
+            <div class="stage" data-stage="patch"><span class="stage-node">2</span><span class="stage-name">补丁</span></div>
+            <div class="stage" data-stage="build"><span class="stage-node">3</span><span class="stage-name">编译</span></div>
+            <div class="stage" data-stage="image"><span class="stage-node">4</span><span class="stage-name">镜像</span></div>
+            <div class="stage" data-stage="package"><span class="stage-node">5</span><span class="stage-name">打包</span></div>
+            <div class="stage" data-stage="done"><span class="stage-node">6</span><span class="stage-name">完成</span></div>
+          </div>
         </div>
 
         <div class="build-meta">
@@ -390,7 +417,7 @@
           <button class="btn btn-ghost" type="button" data-act="build-back">返回工作台</button>
         </div>
 
-        <div class="term-wrap">
+        <div class="term-wrap card">
           <div class="term-head"><span>编译日志</span><span class="mono" id="build-log-meta">0 行</span></div>
           <div class="term-shell">
             <div class="term" id="build-log" tabindex="0" aria-label="编译日志"></div>
@@ -410,7 +437,7 @@
           <p class="page-sub" id="result-sub">boot.img 已生成并校验；本应用不执行刷写，未写入任何分区。</p>
         </div>
 
-        <div class="cert" id="result-cert">
+        <div class="cert card" id="result-cert">
           <div class="cert-head">
             <div class="cert-head-main">
               <div class="cert-kicker">构建检验</div>
@@ -423,16 +450,16 @@
         </div>
 
         <div class="safety-strip" id="res-safety">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>
           <span>本应用只生成 boot.img / Image.gz 与 SHA-256，不提供任何刷写或写分区功能；boot_a 仅作只读模板，刷入由你自行完成。</span>
         </div>
 
-        <section class="next-steps" id="res-next" aria-label="后续步骤">
+        <section class="next-steps card" id="res-next" aria-label="后续步骤">
           <div class="next-head"><h2>后续步骤</h2><span>刷入由你完成</span></div>
           <ol>
             <li><span class="next-num" aria-hidden="true">1</span><div class="next-body"><b>先备份当前 boot 镜像</b><p>本应用不做备份、不写任何分区；boot_a 仅作只读模板。请用 TWRP 备份当前 boot，或自行用 dd 读出现有 boot 分区并保存好。</p></div></li>
             <li><span class="next-num" aria-hidden="true">2</span><div class="next-body"><b>自行刷入 boot.img</b><p>确认文件 SHA-256 与上方一致后，用 TWRP 安装镜像，或通过电脑 fastboot flash boot 刷入。本应用不提供刷写功能。</p></div></li>
-            <li><span class="next-num" aria-hidden="true">3</span><div class="next-body"><b>安装管理器并重启验证</b><p>刷入并重启后，安装对应管理器（官方 KernelSU 或 SukiSU），打开后确认 root 授权。</p></div></li>
+            <li><span class="next-num" aria-hidden="true">3</span><div class="next-body"><b>安装管理器并重启验证</b><p>刷入并重启后，安装对应管理器（官方 KernelSU、SukiSU-Nova 或 SukiSU Ultra），打开后确认 root 授权。</p></div></li>
           </ol>
         </section>
 
@@ -448,30 +475,35 @@
       </div>
     </section>
 
-    <!-- ───────────── manager ───────────── -->
+    <!-- ───────────── manager hub ───────────── -->
     <section class="screen" id="scr-manager" data-screen="manager">
-      <div class="page">
+      <div class="page page-manager">
         <div class="page-head">
-          <div class="kicker">可选步骤 · 不计入编译流程</div>
-          <h1 class="page-title">管理器 APK</h1>
-          <p class="page-sub">编译前后都可准备。内核产物需由你自行用 TWRP / fastboot 刷入并重启后，才能配合对应管理器确认 root。</p>
+          <div class="kicker">管理器</div>
+          <h1 class="page-title">管理器</h1>
+          <p class="page-sub">为内核选择 root 管理器，并准备对应的管理器 APK。编译前后都可准备；内核产物需自行刷入并重启后，管理器才能确认 root。</p>
         </div>
 
-        <div class="mgr-card" data-mgr="official">
-          <div class="mgr-head">
-            <div>
-              <div class="mgr-kicker">官方版本</div>
-              <h2>KernelSU v0.9.5 管理器</h2>
+        <section class="hub-hero" aria-label="管理器概览">
+          <div class="hub-hero-top">
+            <div class="hub-hero-copy">
+              <div class="hub-eyebrow">管理器中心</div>
+              <h2 class="hub-title">已接入的内核路径可直接编译，其余先准备 APK</h2>
+              <p class="hub-desc">当前 <b id="mgr-hub-ready-n">2</b> 个管理器已接入内核路径；另外 <b id="mgr-hub-pending-n">4</b> 个仅提供管理器 APK 入口，内核路径未接入。管理器 APK 仅在收录完整 HTTPS 地址、SHA-256 与文件大小时提供应用内下载；下载与安装不会写入任何分区。</p>
             </div>
-            <span class="tag" id="mgr-official-badge">4.14 兼容</span>
+            <span class="hub-glyph" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 19 6v5.2c0 4.2-2.7 7.3-7 9.6-4.3-2.3-7-5.4-7-9.6V6Z"/><path d="m9 11.8 2.2 2.2 4-4"/></svg>
+            </span>
           </div>
-          <p class="op-desc">适配官方 KernelSU v0.9.5 内核（4.14 非 GKI），包名 <span class="mono">me.weishu.kernelsu</span>。应用内下载后会尝试 <span class="mono">pm install -r</span>，并把 APK 复制到公开目录，便于系统拦截时手动安装。</p>
+          <div class="hub-counts">
+            <div class="hub-count"><b id="mgr-count-build">2</b><span>已接入内核</span></div>
+            <div class="hub-count"><b id="mgr-count-all">6</b><span>已收录管理器</span></div>
+            <div class="hub-count"><b id="mgr-count-apk-only">4</b><span>仅 APK 入口</span></div>
+          </div>
+        </section>
+
+        <section class="mgr-op mgr-card card" id="mgr-op" hidden aria-live="polite">
           <div class="mgr-state" id="mgr-state"></div>
-          <div class="btn-row">
-            <button class="btn btn-primary" id="mgr-start" type="button" data-act="mgr-start">下载并安装</button>
-            <button class="btn btn-ghost btn-sm" id="mgr-browser" type="button" data-act="mgr-browser">浏览器打开</button>
-            <button class="btn btn-ghost btn-sm" id="mgr-copy" type="button" data-act="mgr-copy-url">复制链接</button>
-          </div>
           <div class="term-wrap" id="mgr-log-wrap" hidden>
             <div class="term-head"><span>安装日志</span><span class="mono" id="mgr-log-meta">0 行</span></div>
             <div class="term-shell">
@@ -479,36 +511,116 @@
             </div>
             <p class="term-note">若系统提示安装被拦截，请到公开目录手动安装 APK。安装管理器不会计入编译流程。</p>
           </div>
+        </section>
+
+        <div class="section-head">
+          <h2>已接入内核</h2>
+          <span>可在工作台选择</span>
         </div>
 
-        <div class="mgr-card" data-mgr="sukisu">
+        <article class="mgr-card card" data-mgr="official">
           <div class="mgr-head">
-            <div>
-              <div class="mgr-kicker">社区分支</div>
-              <h2>SukiSU Nova + SUSFS 管理器</h2>
+            <span class="mgr-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2 19 6v5.2c0 4.2-2.7 7.3-7 9.6-4.3-2.3-7-5.4-7-9.6V6Z"/><path d="m9 11.8 2.2 2.2 4-4"/></svg>
+            </span>
+            <div class="mgr-titles">
+              <div class="mgr-kicker">官方版本</div>
+              <h2 class="mgr-name">KernelSU</h2>
+            </div>
+            <span class="tag" id="mgr-official-badge">4.14 兼容</span>
+          </div>
+          <div class="mgr-tags">
+            <span class="tag tag-ok">内核路径已接入</span>
+            <span class="tag">仅 4.14 · 非 GKI</span>
+            <span class="tag"><span class="mono">me.weishu.kernelsu</span></span>
+          </div>
+          <p class="op-desc">适配官方 KernelSU v0.9.5 内核（4.14 非 GKI）。应用内下载后会尝试 <span class="mono">pm install -r</span>，并把 APK 复制到公开目录，便于系统拦截时手动安装。</p>
+          <div class="mgr-field">
+            <label class="mgr-field-label" for="mgr-official-version">版本</label>
+            <div class="select-wrap">
+              <select class="select" id="mgr-official-version" data-mgr-version="official">
+                <option value="v0.9.5">KernelSU v0.9.5（4.14 兼容）</option>
+              </select>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>
+            </div>
+          </div>
+          <div class="mgr-apk">
+            <div class="mgr-apk-info">
+              <span class="mgr-apk-label">管理器 APK</span>
+              <span class="mgr-apk-value" id="mgr-official-apk">未下载 · 可在应用内安装</span>
+            </div>
+            <span class="tag" id="mgr-official-apk-tag">可下载</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="mgr-start" type="button" data-act="mgr-start">下载并安装</button>
+            <button class="btn btn-ghost btn-sm" id="mgr-browser" type="button" data-act="mgr-browser">浏览器打开</button>
+            <button class="btn btn-ghost btn-sm" id="mgr-copy" type="button" data-act="mgr-copy-url">复制链接</button>
+          </div>
+        </article>
+
+        <article class="mgr-card card" data-mgr="sukisu">
+          <div class="mgr-head">
+            <span class="mgr-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.4 8 4.6-8 4.6-8-4.6Z"/><path d="m4 12.2 8 4.6 8-4.6M4 16.4l8 4.6 8-4.6"/></svg>
+            </span>
+            <div class="mgr-titles">
+              <div class="mgr-kicker">社区分支 · SukiSU 项目</div>
+              <h2 class="mgr-name">SukiSU-Nova</h2>
             </div>
             <span class="tag" id="mgr-sukisu-badge">SUSFS</span>
           </div>
-          <p class="op-desc">管理器由 SukiSU 项目单独发布。请在发布页下载最新的管理器 APK；需要与内核内集成的 SukiSU 版本匹配。</p>
-          <div class="btn-row">
-            <button class="btn btn-ghost" id="mgr-sukisu-open" type="button" data-act="mgr-sukisu-open">在浏览器打开发布页</button>
-            <button class="btn btn-ghost btn-sm" id="mgr-sukisu-copy" type="button" data-act="mgr-sukisu-copy">复制链接</button>
+          <div class="mgr-tags">
+            <span class="tag tag-ok">内核路径已接入</span>
+            <span class="tag">SukiSU-Nova + SUSFS</span>
+            <span class="tag">APK 校验安装</span>
           </div>
+          <p class="op-desc">SukiSU-Nova 管理器与 SukiSU-Nova + SUSFS 内核路径；与 SukiSU Ultra 分开维护。下载后先校验 SHA-256 与文件大小，再尝试安装。</p>
+          <div class="mgr-field">
+            <label class="mgr-field-label" for="mgr-sukisu-version">版本</label>
+            <div class="select-wrap">
+              <select class="select" id="mgr-sukisu-version" data-mgr-version="sukisu">
+                <option value="" disabled>版本数据待接入</option>
+              </select>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>
+            </div>
+          </div>
+          <div class="mgr-apk">
+            <div class="mgr-apk-info">
+              <span class="mgr-apk-label">管理器 APK</span>
+              <span class="mgr-apk-value" id="mgr-sukisu-apk">未下载 · 正在读取版本数据…</span>
+            </div>
+            <span class="tag" id="mgr-sukisu-apk-tag">读取中</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="mgr-sukisu-start" type="button" data-act="mgr-download" data-mgr="sukisu" disabled>下载并安装</button>
+            <button class="btn btn-ghost btn-sm" id="mgr-sukisu-copy-apk" type="button" data-act="mgr-copy-apk" data-mgr="sukisu">复制 APK 链接</button>
+            <button class="btn btn-ghost btn-sm" id="mgr-sukisu-open" type="button" data-act="mgr-sukisu-open">打开发布页</button>
+            <button class="btn btn-ghost btn-sm" id="mgr-sukisu-copy" type="button" data-act="mgr-sukisu-copy">复制发布页</button>
+          </div>
+        </article>
+
+        <div class="section-head section-head-more">
+          <h2>更多管理器</h2>
+          <span>仅管理器入口</span>
         </div>
+        <div class="mgr-more" id="mgr-more">
+          <div class="mgr-placeholder card">正在读取管理器数据…</div>
+        </div>
+        <p class="mgr-note" id="mgr-version-note">版本与 APK 数据来自后端管理器数据；当前可编译版本以工作台所选内核路径为准。其余管理器的内核路径尚未接入，不能用于本次编译。</p>
 
         <p class="hint">安装被系统拦截时：用文件管理器打开公开目录中的 APK 手动安装。安装后重启设备，再打开管理器确认 root 授权。</p>
-        <p class="hint">当前只提供以上两个管理器；版本与更多管理器将在后续加入。</p>
+        <p class="hint">APK 链接与 SHA-256 来自项目发布信息；缺少 HTTPS 地址、完整校验值或文件大小的版本不会提供下载按钮。安装被系统拦截时，请按上面的方法手动安装 APK。</p>
       </div>
     </section>
 
   </main>
 
-  <!-- ───────────── dock: active-op bar + CTA ───────────── -->
+  <!-- ───────────── dock: active-op bar + CTA + navigation ───────────── -->
   <div id="dock" hidden>
     <button class="active-bar" id="active-bar" type="button" data-act="active-open">
       <i class="led" aria-hidden="true"></i>
       <span class="active-bar-text" id="active-bar-text">—</span>
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
     </button>
     <div class="cta-bar" id="cta-bar" hidden>
       <div class="cta-info">
@@ -518,21 +630,46 @@
       </div>
       <button class="btn btn-primary cta-btn" id="cta-start" type="button" data-act="start-build">
         <span id="cta-label">开始编译</span>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg>
       </button>
     </div>
+    <nav class="tabbar" id="tabbar" aria-label="主导航">
+      <button class="tab" type="button" data-act="to-bench" data-tab="workbench">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>
+        <span class="tab-label">工作台</span>
+      </button>
+      <button class="tab" type="button" data-act="open-manager" data-tab="manager">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2 19 6v5.2c0 4.2-2.7 7.3-7 9.6-4.3-2.3-7-5.4-7-9.6V6Z"/><path d="m9 11.8 2.2 2.2 4-4"/></svg>
+        <span class="tab-label">管理器</span>
+      </button>
+      <button class="tab" type="button" data-act="go-env" data-tab="env">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.2" y="4.4" width="17.6" height="15.2" rx="3"/><path d="m7.4 9.6 2.8 2.4-2.8 2.4M12.6 15h4"/></svg>
+        <span class="tab-label">环境</span>
+      </button>
+    </nav>
   </div>
 
   <!-- ───────────── settings sheet ───────────── -->
   <div class="sheet" id="settings-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="sheet-in">
+    <div class="sheet-scrim" data-act="close-settings"></div>
+    <div class="sheet-in" role="document">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
-        <h2 id="settings-title">系统信息</h2>
-        <button class="icon-btn" type="button" data-act="close-settings" aria-label="关闭系统信息">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        <h2 id="settings-title">系统信息与设置</h2>
+        <button class="icon-btn" type="button" data-act="close-settings" aria-label="关闭系统信息与设置">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
       <div class="sheet-body">
+        <section class="set-sec">
+          <h3>外观</h3>
+          <div class="seg" role="radiogroup" aria-label="主题">
+            <button class="seg-item" type="button" data-act="set-theme" data-theme-mode="system">跟随系统</button>
+            <button class="seg-item" type="button" data-act="set-theme" data-theme-mode="light">浅色</button>
+            <button class="seg-item" type="button" data-act="set-theme" data-theme-mode="dark">深色</button>
+          </div>
+          <p class="hint">切换后立即生效；选择「跟随系统」时，会随系统深浅色外观变化。</p>
+        </section>
         <section class="set-sec"><h3>设备</h3><dl class="kv" id="set-device"></dl></section>
         <section class="set-sec"><h3>应用</h3><dl class="kv" id="set-app"></dl></section>
         <section class="set-sec"><h3>后端与环境</h3><dl class="kv" id="set-backend"></dl></section>

@@ -290,7 +290,7 @@ public final class KFDownloader {
                 c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(30000);
                 c.setReadTimeout(60000);
-                c.setRequestProperty("User-Agent", "KernelForge/1.0.0 (Android)");
+                c.setRequestProperty("User-Agent", "KernelForge/1.1.0 (Android)");
                 c.setRequestProperty("Accept", "application/octet-stream, */*");
                 int code = c.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {

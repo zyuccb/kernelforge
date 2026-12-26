@@ -27,9 +27,11 @@ public class MainActivity extends Activity {
     private static final String TAG = "KernelForge";
     public static final String EXTRA_PREVIEW = "kf_preview";
     private static final int REQ_POST_NOTIFICATIONS = 1001;
-    private static final int BG = Color.parseColor("#0E0F11");
+    private static final int BG_DARK = Color.parseColor("#141218");
+    private static final int BG_LIGHT = Color.parseColor("#FEF7FF");
 
     private WebView webView;
+    private FrameLayout rootView;
     private KFBridge bridge;
     private boolean previewMode;
     private String previewName = "";
@@ -47,19 +49,22 @@ public class MainActivity extends Activity {
         }
         previewMode = BuildConfig.DEBUG && !previewName.isEmpty();
 
+        // Default to the dark Material 3 surface; the WebView theme calls
+        // NATIVE.setSystemBars("light"|"dark") once the stored theme is known.
         Window w = getWindow();
-        w.setStatusBarColor(BG);
-        w.setNavigationBarColor(BG);
+        w.setStatusBarColor(BG_DARK);
+        w.setNavigationBarColor(BG_DARK);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             w.setNavigationBarContrastEnforced(false);
         }
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(BG);
+        rootView = root;
+        root.setBackgroundColor(BG_DARK);
         root.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         webView = new WebView(this);
-        webView.setBackgroundColor(BG);
+        webView.setBackgroundColor(BG_DARK);
         webView.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
@@ -117,6 +122,38 @@ public class MainActivity extends Activity {
         });
 
         webView.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    /**
+     * Match the Android system bars and the WebView backing surface to the
+     * selected light/dark Material 3 theme. Called from the local UI through
+     * {@link KFBridge#setSystemBars(String)}; no privileged operation.
+     */
+    public void applySystemBars(String mode) {
+        boolean light = "light".equalsIgnoreCase(mode);
+        int bg = light ? BG_LIGHT : BG_DARK;
+        Window w = getWindow();
+        w.setStatusBarColor(bg);
+        w.setNavigationBarColor(bg);
+        if (rootView != null) {
+            rootView.setBackgroundColor(bg);
+        }
+        if (webView != null) {
+            webView.setBackgroundColor(bg);
+        }
+        // Legacy appearance flags are honoured through Android 13 (the
+        // supported target of this app). API 30+ also accepts these flags.
+        View decor = w.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        int lightStatus = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        int lightNav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        if (light) {
+            flags |= lightStatus | lightNav;
+        } else {
+            flags &= ~lightStatus;
+            flags &= ~lightNav;
+        }
+        decor.setSystemUiVisibility(flags);
     }
 
     @Override
